@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"os"
+	"sync"
 	"syscall"
 	"unsafe"
 )
@@ -54,9 +55,32 @@ type window struct {
 	Rect  rect
 }
 
+// Go keeps every syscall.NewCallback for the life of the process and allows only about 2000:
+// the supervisor polls windows every second, so a callback made per call ran out after about
+// half an hour ("fatal error: too many callback functions", a host left running for the owner
+// to join, 2026-11-20). One callback, made once; each call's own work goes through enumMu.
+var (
+	enumMu   sync.Mutex
+	enumWork func(h hwnd) uintptr
+	enumCB   = syscall.NewCallback(func(h hwnd, _ uintptr) uintptr { return enumWork(h) })
+)
+
+// enumWindows runs f for each top-level window (parent 0) or each child window of parent.
+func enumWindows(parent hwnd, f func(h hwnd) uintptr) {
+	enumMu.Lock()
+	defer enumMu.Unlock()
+	enumWork = f
+	if parent != 0 {
+		pEnumChildWindows.Call(uintptr(parent), enumCB, 0)
+	} else {
+		pEnumWindows.Call(enumCB, 0)
+	}
+	enumWork = nil
+}
+
 func windowsOf(pid int) []window {
 	var out []window
-	cb := syscall.NewCallback(func(h hwnd, _ uintptr) uintptr {
+	enumWindows(0, func(h hwnd) uintptr {
 		var wpid uint32
 		pGetWindowThreadProcessId.Call(uintptr(h), uintptr(unsafe.Pointer(&wpid)))
 		if int(wpid) != pid {
@@ -70,7 +94,6 @@ func windowsOf(pid int) []window {
 		out = append(out, w)
 		return 1
 	})
-	pEnumWindows.Call(cb, 0)
 	return out
 }
 
@@ -98,13 +121,12 @@ func dialogs(pid int) []window {
 // dialogText collects the text of a dialog's child controls.
 func dialogText(h hwnd) string {
 	s := ""
-	cb := syscall.NewCallback(func(c hwnd, _ uintptr) uintptr {
+	enumWindows(h, func(c hwnd) uintptr {
 		if t := windowText(c); t != "" {
 			s += "[" + className(c) + "] " + t + "\n"
 		}
 		return 1
 	})
-	pEnumChildWindows.Call(uintptr(h), cb, 0)
 	return s
 }
 
