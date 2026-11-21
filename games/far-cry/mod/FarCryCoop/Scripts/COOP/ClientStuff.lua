@@ -795,6 +795,26 @@ function CoopDrawGates()
 end
 
 -- an entity hidden or shown by a mission event on the server (COOP gamerules CoopWrapHide)
+-- level pickups we took our copy of (COOP gamerules CoopWrapPickups): they stay for the others, here
+-- they go. Only drawn off: on the host this is the server's own entity, which the others still take.
+-- "PHIDE <1 just picked, 0 again> <id> ...".
+ClientStuff.ServerCommandTable["PHIDE"] = function(String, tk)
+	for i = 3, getn(tk) do
+		local e = System:GetEntity(tonumber(tk[i]) or 0);
+		if (e and not e.COOP_Taken) then
+			e.COOP_Taken = 1;
+			e:DrawObject(0, 0);
+			if (e.DrawCharacter) then e:DrawCharacter(0, 0); end
+			-- our own copy (not the host's shared entity): no "drop your weapon and pick up" over it
+			if (not Game:IsServer()) then e.weapon = nil; end
+			if (tk[2] == "1" and e.soundobj) then -- just picked: its sound, as the stock Picked state
+				Sound:SetSoundVolume(e.soundobj, 255);
+				Sound:SetSoundPosition(e.soundobj, e:GetPos());
+				Sound:PlaySound(e.soundobj, 1);
+			end
+		end
+	end
+end
 ClientStuff.ServerCommandTable["HIDE"] = function(String, toktable)
 	local e = System:GetEntity(tonumber(toktable[2]) or 0);
 	if (Game:IsServer() or not e) then return; end

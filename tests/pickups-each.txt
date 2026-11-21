@@ -1,0 +1,55 @@
+# Level pickups for everyone (owner's decision 2026-11-21, docs/specs/playtest-2026-11-20.md item 28):
+# each player takes his own copy of what the map holds from the start; it stays for the others and
+# goes only on the taker's machine; a player takes nothing twice, also after a respawn. Drops stay
+# first come (tests/drops-river.txt). Training: the armor next to the start.
+# Run from the repo root: tools/bin/harness.exe test tests/pickups-each.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+sleep 20s
+lua server COOP_God=1
+# client1 takes its copy: armor 100, the pickup stays on the server (and for the host), gone on client1
+lua server CoopMovePlayer(Harness:RemotePlayer(), {x=351.53,y=1005.74,z=33.8})
+sleep 4s
+expect server Harness:RemotePlayer().cnt.armor => 100
+expect client1 _localplayer.cnt.armor => 100
+expect server System:GetEntityByName('Pickups_Library.Armor_5'):GetState() => Active
+expect client1 tostring(System:GetEntityByName('Pickups_Library.Armor_5').COOP_Taken) => 1
+expect-log server pickup.Pickups_Library.Armor_5.by.client1 5s
+# the host takes its own
+lua server CoopMovePlayer(Harness:RemotePlayer(), {x=345,y=1005,z=34}) CoopMovePlayer(_localplayer, {x=351.53,y=1005.74,z=33.8})
+sleep 4s
+expect server _localplayer.cnt.armor => 100
+expect server tostring(System:GetEntityByName('Pickups_Library.Armor_5').COOP_Taken) => 1
+# client1 again, its armor spent: nothing twice
+lua server Harness:RemotePlayer().cnt.armor = 0 CoopMovePlayer(_localplayer, {x=340,y=1000,z=34}) CoopMovePlayer(Harness:RemotePlayer(), {x=351.53,y=1005.74,z=33.8})
+sleep 4s
+expect server Harness:RemotePlayer().cnt.armor => 0
+# the Desert Eagle by the start (PickupFalcon0): each gets one
+lua server CoopMovePlayer(_localplayer, {x=345.0,y=1034.3,z=32.7})
+sleep 2s
+# (a player put half a metre above the small pistol stands on it without touching it: at its height)
+lua server CoopMovePlayer(_localplayer, {x=340,y=1030,z=33.5}) CoopMovePlayer(Harness:RemotePlayer(), {x=345.0,y=1034.3,z=32.7})
+expect-log server pickup.PickupFalcon0.by.client1 10s
+expect server strfind(Harness:Loadout(Harness:RemotePlayer()), "Falcon") and 1 or 0 => 1
+expect server strfind(Harness:Loadout(_localplayer), "Falcon") and 1 or 0 => 1
+# binoculars (PickupBinoculars2): the second player within the 6 s of the first gets them too
+# (the game gives them only once in 6 s per pickup: the time is kept per player now)
+expect server _localplayer.cnt.has_binoculars or 0 => 0
+expect client1 _localplayer.cnt.has_binoculars or 0 => 0
+lua server CoopMovePlayer(_localplayer, {x=483.3,y=926.6,z=29.25})
+sleep 1s
+lua server CoopMovePlayer(_localplayer, {x=478,y=926,z=29.5}) CoopMovePlayer(Harness:RemotePlayer(), {x=483.3,y=926.6,z=29.25})
+sleep 5s
+expect-log server pickup.PickupBinoculars2.by.client1 5s
+expect server _localplayer.cnt.has_binoculars or 0 => 1
+expect client1 _localplayer.cnt.has_binoculars or 0 => 1
+# client1 comes back: its copy is gone again on its machine
+lua client1 Game:Disconnect()
+wait server players<=1 -t 30s
+join client1 #Game:Connect("127.0.0.1",1,1)
+wait server players>=2 -t 120s
+wait client1 players>=2 -t 150s
+sleep 10s
+expect client1 tostring(System:GetEntityByName('Pickups_Library.Armor_5').COOP_Taken) => 1
+down

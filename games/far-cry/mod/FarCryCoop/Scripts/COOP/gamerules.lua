@@ -877,7 +877,8 @@ function CoopSetKey(server_slot, cmd)
 	end
 	if (COOP_SlotKeys[id] ~= key) then CoopMonEvent("S", "key slot "..id.." "..key); end
 	COOP_SlotKeys[id] = key;
-	CoopCheckBan(server_slot, key);
+	if (CoopCheckBan(server_slot, key)) then return; end
+	CoopSendTaken(server_slot, key); -- the level pickups he took before
 end
 
 -- the slot's key, or nil while its COOPID may still come
@@ -903,6 +904,84 @@ end
 -- door). Once a second each slot's are copied; a new entity of that slot gets them back first. A
 -- leaving player's go to the nearest living player, or to the next one to spawn when nobody is
 -- alive. They belong to the map: this file runs on every map load.
+-- Level pickups for everyone (owner's decision 2026-11-21, docs/specs/playtest-2026-11-20.md item 28):
+-- a weapon, ammo, armor, a medkit or the binoculars the map holds from the start, each player takes
+-- his own copy of: it stays for the others and is hidden on the taker's machine only ("PHIDE",
+-- COOP ClientStuff). Drops (spawned, ids from 65535 down) go to whoever is first, as before; keys,
+-- mission objects and explosives (above) stay one for the team. Who took what is kept by player key
+-- (a respawn or a reconnect takes nothing twice) and in the saves (CoopSave, CoopApplyMissionState).
+-- BasePickup's Active state calls BasePickup.AttemptPick through the global table, so a wrap of it
+-- reaches every pickup (a wrap of the state's own OnContact would not: the engine keeps those).
+-- one for all: and every class with "KeyCard" in its name, and what never runs out (doesnt_expire)
+COOP_PICKUP_TEAM = {PickupGeneric = 1, PickupExplo = 1, Checkpoint = 1, HealingPoint = 1}
+COOP_PickTaken = {} -- level pickup id -> {player key = 1}; this file runs on every map load
+function CoopIsMapPickup(e)
+	return e.id < COOP_STATIC_IDS and not e.doesnt_expire and not COOP_PICKUP_TEAM[e.classname] and not strfind(strlower(tostring(e.classname)), "keycard");
+end
+function CoopPickKey(P)
+	local slot = Server:GetServerSlotByEntityId(P.id);
+	if (not slot) then return; end
+	return COOP_SlotKeys[slot:GetId()] or "slot"..slot:GetId(), slot;
+end
+function CoopWrapPickups()
+	if (not BasePickup or BasePickup.COOP_PickWrapped) then return; end
+	BasePickup.COOP_PickWrapped = 1;
+	COOP_OrigAttemptPick = BasePickup.AttemptPick;
+	BasePickup.AttemptPick = function(self, collider, entering)
+		if (type(collider) ~= "table" or collider.type ~= "Player" or collider.ai or not CoopIsMapPickup(self)) then
+			return COOP_OrigAttemptPick(self, collider, entering);
+		end
+		-- the stock checks (BasePickup.AttemptPick)
+		if (not collider.cnt or collider.cnt.health < 1 or collider.theVehicle) then return; end
+		if (GameRules:IsInteractionPossible(collider, self) == nil) then return; end
+		local key, slot = CoopPickKey(collider);
+		if (not key) then return; end
+		local taken = COOP_PickTaken[self.id] or {};
+		if (taken[key]) then return; end -- his copy is gone
+		-- his copy: what is left of it (a weapon he took only the ammo of), and his own "sent the
+		-- message lately" time (binoculars, flashlight and goggles give nothing within 6 s of it)
+		local a1, a2 = self.Properties.Amount, self.Properties.Amount2;
+		self.COOP_Left, self.COOP_Last = self.COOP_Left or {}, self.COOP_Last or {};
+		local left = self.COOP_Left[key];
+		if (left) then self.Properties.Amount, self.Properties.Amount2 = left[1], left[2]; end
+		self.lasttime = self.COOP_Last[key];
+		self.ammopicked = nil;
+		local picked = self:Pick(collider, entering, self.ammo_type, self.Properties.Amount);
+		self.COOP_Last[key] = self.lasttime;
+		local r1, r2 = self.Properties.Amount, self.Properties.Amount2;
+		self.Properties.Amount, self.Properties.Amount2 = a1, a2; -- the next player's copy is a full one
+		if (self.weapon and not picked and self.ammopicked) then -- no free slot or has it: only ammo
+			self.COOP_Left[key] = {r1, r2}; -- the weapon stays his to take, with what ammo is left
+		end
+		self.ammopicked = nil;
+		if (not picked) then return; end -- nothing, or only a weapon's ammo
+		self.COOP_Left[key] = nil;
+		taken[key] = 1;
+		COOP_PickTaken[self.id] = taken;
+		if (not self.COOP_PickedOnce) then -- the mission hears of it once, as of the stock pick
+			self.COOP_PickedOnce = 1;
+			BroadcastEvent(self, "Picked");
+		end
+		slot:SendCommand("PHIDE 1 "..self.id); -- 1: just picked, with its sound
+		CoopMonEvent("S", format("pickup %s by %s (%s)", self:GetName(), collider:GetName(), key));
+	end
+end
+function CoopCopyTaken(t)
+	local c = {};
+	for id, keys in t do
+		c[id] = {};
+		for k, v in keys do c[id][k] = v; end
+	end
+	return c;
+end
+-- the copies a player took, hidden again on his machine (a reconnect, a save load)
+function CoopSendTaken(slot, key)
+	local list, k = {}, 0;
+	for id, t in COOP_PickTaken do
+		if (t[key]) then k = k + 1; list[k] = tostring(id); end
+	end
+	if (k > 0) then CoopSendPacked("PHIDE 0", list, slot); end
+end
 COOP_ITEM_TABLES = {"keycards", "objects", "explosives"}
 COOP_Items = {} -- server slot id -> {eid = entity id, keycards = {...}, ...}
 COOP_ItemsPool = nil -- a leaver's, while nobody was alive to take them
@@ -1613,6 +1692,7 @@ function GameRules:OnUpdate(DeltaTime)
 	CoopRun("announce connecting", CoopAnnounceConnecting)
 	CoopRun("mission items", CoopKeepItems)
 	CoopRun("gates", CoopGateTick)
+	CoopRun("pickups", CoopWrapPickups)
 	CoopRun("versions", CoopCheckVersions)
 	call(CoopApplyLoadouts, {}, "x", function(msg) System:LogAlways("coop: loadout error: "..tostring(msg)); end)
 	call(CoopApplyPrefs, {}, "x", function(msg) System:LogAlways("coop: prefs error: "..tostring(msg)); end)
@@ -1976,6 +2056,8 @@ function CoopSave(name)
 	end
 	save.progress = COOP_Progress; -- also the players who are not here now
 	save.items = CoopTeamItems();
+	save.taken = CoopCopyTaken(COOP_PickTaken); -- who took his copy of which level pickup (a copy:
+	-- CoopWriteProgress writes COOP_LastSave again later, and must not take the later picks along)
 	local nd = 0;
 	for i, e in System:GetEntities() do
 		if (e.ai and e.cnt and e.cnt.health and e.cnt.health <= 0) then nd = nd + 1; save.dead[nd] = e.id; end
@@ -2102,6 +2184,11 @@ function CoopApplyMissionState(save)
 		if (e.id < COOP_STATIC_IDS and not save.present[e.id] and e.type ~= "Player") then n = n + 1; gone[n] = e.id; end
 	end
 	for i = 1, n do Server:RemoveEntity(gone[i]); end
+	COOP_PickTaken = CoopCopyTaken(save.taken or {});
+	for i, slot in Server:GetServerSlotMap() do
+		local key = COOP_SlotKeys[slot:GetId()];
+		if (key) then CoopSendTaken(slot, key); end
+	end
 	for id, a in save.ai do
 		local e = System:GetEntity(id);
 		if (e and e.ai and e.cnt) then
