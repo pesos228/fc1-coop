@@ -2470,7 +2470,7 @@ end
 -- starts a new list. The Steam ID (a key of digits, CoopSetKey) gets the player's avatar.
 COOP_PListSerial = COOP_PListSerial or 0
 function CoopSendPlayerList()
-	local list, k = {}, 0;
+	local list, k, names = {}, 0, {};
 	for i, slot in Server:GetServerSlotMap() do
 		local id = slot:GetPlayerId();
 		if (id ~= 0 and System:GetEntity(id)) then
@@ -2478,13 +2478,18 @@ function CoopSendPlayerList()
 			if (not key or strfind(key, "[^%d]")) then key = "-"; end
 			k = k + 1;
 			list[k] = format("%d:%s:%d", id, key, CoopIsHostSlot(slot) and 1 or 0);
+			names[k] = id.." "..tostring(System:GetEntity(id):GetName() or "");
 		end
 	end
 	local all = "";
-	for i = 1, k do all = all..list[i].." "; end
+	for i = 1, k do all = all..list[i].." "..names[i].."|"; end
 	if (all == COOP_PListSent and _time > (COOP_PListAt or 0) and _time < (COOP_PListAt or 0) + 10) then return; end
 	COOP_PListSent, COOP_PListAt = all, _time; -- and every 10 s for a list lost on the way
 	COOP_PListSerial = mod(COOP_PListSerial + 1, 1000);
+	-- the names too: a map change (LoadLevelMPServer) brings the players' entities to the clients
+	-- without them, and the Esc menu's list and the player info showed nobody (owner's playtest
+	-- 2026-11-20, item 4; COOP ClientStuff PNAME, tests/menu-after-map-change.txt)
+	for i = 1, k do Server:BroadcastCommand("PNAME "..names[i]); end
 	if (k == 0) then Server:BroadcastCommand("PLIST "..COOP_PListSerial); return; end
 	CoopSendPacked("PLIST "..COOP_PListSerial, list);
 end

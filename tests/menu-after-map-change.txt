@@ -1,0 +1,28 @@
+# The Esc menu's player list after a map change (owner's playtest 2026-11-20,
+# docs/specs/playtest-2026-11-20.md item 4: after a vote changed the map the list was empty and it
+# was unclear who was still in). A passed map vote sets COOP_PendingMap (COOP gamerules CoopVoteEnd);
+# both players come into the new map, and the list of each shows both of them.
+# Run from the repo root: tools/bin/harness.exe test tests/menu-after-map-change.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+sleep 20s
+lua server function T_Rows(G) local s="" for i=1,4 do s=s..G["Name"..i]:GetText().."|" end return s end
+lua client1 function T_Rows(G) local s="" for i=1,4 do s=s..G["Name"..i]:GetText().."|" end return s end
+lua server COOP_PendingMap="training"
+sleep 5s
+wait server players>=2 -t 180s
+wait client1 players>=2 -t 240s
+# the menu as the player opens it, right after the load and later
+lua client1 Game:HideMenu() Game:SendMessage("Switch")
+sleep 2s
+lua client1 System:LogAlways("T rows now "..T_Rows(UI.PageCoopInGame.GUI).." players "..getn(CoopMenuPlayers()))
+sleep 20s
+lua client1 System:LogAlways("T rows later "..T_Rows(UI.PageCoopInGame.GUI).." players "..getn(CoopMenuPlayers()))
+expect client1 UI:IsScreenActive("CoopInGame") => 1
+expect client1 getn(CoopMenuPlayers()) => 2
+expect client1 T_Rows(UI.PageCoopInGame.GUI) => Jack Carver|client1|||
+lua server Game:HideMenu() Game:SendMessage("Switch")
+sleep 2s
+expect server T_Rows(UI.PageCoopInGameHost.GUI) => Jack Carver|client1|||
+down

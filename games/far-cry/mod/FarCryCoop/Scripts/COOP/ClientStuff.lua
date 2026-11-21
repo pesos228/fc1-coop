@@ -1081,6 +1081,15 @@ ClientStuff.CoopMenu = 1 -- MenuScreens/MainScreen.lua: "Main Menu" leads back t
 -- who is in (COOP gamerules CoopSendPlayerList): COOP_PList[entity id] = {key = Steam ID or nil,
 -- host = 1 or nil}; a new serial starts a new list
 COOP_PList = COOP_PList or {}
+-- a player's name (COOP gamerules CoopSendPlayerList): after a map change the entities come without
+ClientStuff.ServerCommandTable["PNAME"] = function(String, tk)
+	local e = System:GetEntity(tonumber(tk[2]) or 0);
+	local name = strsub(String, strlen("PNAME "..tostring(tk[2]).." ") + 1);
+	if (e and e.classname == "Player" and not e.ai and name ~= "" and e:GetName() ~= name and e.SetName) then
+		e:SetName(name);
+		CoopMonEvent("C", "name "..e.id.." "..name);
+	end
+end
 ClientStuff.ServerCommandTable["PLIST"] = function(String, tk)
 	local serial = tk[2];
 	if (serial ~= COOP_PListSerialIn) then COOP_PListSerialIn, COOP_PList = serial, {}; end
