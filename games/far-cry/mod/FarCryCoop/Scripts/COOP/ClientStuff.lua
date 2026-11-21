@@ -957,11 +957,28 @@ end
 -- Cutscenes play here too: only a dedicated server turns them off (it has no input or sound,
 -- coop_map), and it still forwards every sequence it starts. A client has both.
 if (not Game:IsServer()) then setglobal("mov_NoCutscenes", 0); end
+-- On a client only the server starts sequences. The client's own copies of the triggers fire too
+-- (ProximityTrigger:Event_Enter plays its PlaySequence), and often first: the client has itself in
+-- the box a moment before the server does. Its cutscene stops it there, so the server has it in the
+-- box only when it walks on after the cutscene, and the SEQ played it a second time (Training, the
+-- radio by the Desert Eagle: tests/sequence-once.txt). Checked at the call: this game may host later.
+if (not COOP_ClientOrigPlaySequence) then
+	COOP_ClientOrigPlaySequence = Movie.PlaySequence;
+	Movie.PlaySequence = function(self, name)
+		if (Game:IsServer() or COOP_SeqFromServer) then return COOP_ClientOrigPlaySequence(self, name); end
+		CoopMonEvent("C", "sequence local skipped "..tostring(name));
+	end
+end
+function CoopPlayServerSequence(name)
+	COOP_SeqFromServer = 1;
+	call(Movie.PlaySequence, {Movie, name}, "x", function(msg) System:LogAlways("coop: sequence error: "..tostring(msg)); end);
+	COOP_SeqFromServer = nil;
+end
 ClientStuff.ServerCommandTable["SEQ"] = function(String, toktable)
 	CoopMonEvent("C", "sequence "..strsub(String, 5));
 	COOP_MySkipVote = nil; -- a new vote (CoopSkipVote)
 	COOP_SeqPlayed[strsub(String, 5)] = 1; -- a SEQAT for it comes too late (CoopSendSequences)
-	if (not Game:IsServer()) then Movie:PlaySequence(strsub(String, 5)); end
+	if (not Game:IsServer()) then CoopPlayServerSequence(strsub(String, 5)); end
 end
 -- a sequence that started before we joined, with the time since its start (COOP gamerules
 -- CoopSendSequences): play it and let the ASI move it to that time (seek_<pid>.txt, the ASI's
@@ -971,7 +988,7 @@ ClientStuff.ServerCommandTable["SEQAT"] = function(String, tk)
 	local name = strsub(String, strlen("SEQAT "..tostring(tk[2]).." ") + 1);
 	if (Game:IsServer() or COOP_SeqPlayed[name]) then return; end
 	COOP_SeqPlayed[name] = 1;
-	Movie:PlaySequence(name);
+	CoopPlayServerSequence(name);
 	CoopMonEvent("C", "sequence at "..tostring(tk[2]).." ms "..name);
 	if (COOP_AsiPid) then
 		appendto("Mods/FarCryCoop/seek_"..COOP_AsiPid..".txt");

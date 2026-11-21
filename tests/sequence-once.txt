@@ -1,0 +1,33 @@
+# A cutscene plays once for a joined player (owner's playtest 2026-11-20,
+# docs/specs/playtest-2026-11-20.md item 10: on Training the radio cutscene played, and again when
+# the client walked on towards the Desert Eagle). ProximityTrigger91 (3 x 1 x 2 m by the pistol)
+# plays jack_picks_up_radio, once per machine: the client's own copy fired first and played it
+# there; the server's fired a little later (2026-11-21 harness: the cutscene stops the client before
+# the server has it in the box), and its SEQ played it on the client once more.
+# Counted on the client by ClientStuff:OnPauseGame, which CMovieUser::BeginCutScene (SDK) calls at
+# each cutscene start.
+# Run from the repo root: tools/bin/harness.exe test tests/sequence-once.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+sleep 20s
+lua server COOP_God=1
+lua client1 T_Cut=0 local o=ClientStuff.OnPauseGame ClientStuff.OnPauseGame=function(self) T_Cut=T_Cut+1 if %o then return %o(self) end end
+# The client's own copy of the trigger fires first: it starts the cutscene there at once, and the
+# cutscene stops the client before the server has it in the box (1 m deep along y). Here: the client
+# puts itself into the box (its SetPos does not reach the server's copy of it).
+lua server CoopMovePlayer(Harness:Player("client1"), {x=344.6,y=1043,z=31.7})
+sleep 4s
+lua client1 _localplayer:SetPos({x=344.6,y=1041.2,z=31.7})
+# to the end of the cutscene
+sleep 90s
+lua client1 System:LogAlways("T cut "..T_Cut)
+# then the server has it in the box too (when it walked on after the cutscene): the server plays it
+# and sends it (SEQ)
+lua server CoopMovePlayer(Harness:Player("client1"), {x=344.6,y=1041.2,z=31.7})
+expect-log server sequence.jack_picks_up_radio 10s
+expect-log client1 sequence.jack_picks_up_radio 10s
+sleep 5s
+expect client1 T_Cut => 1
+expect-no-events
+down
