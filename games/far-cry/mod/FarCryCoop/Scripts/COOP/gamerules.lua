@@ -145,11 +145,15 @@ function CoopAIPlayer(entity, sender)
 end
 -- nearest living player to an entity
 function CoopNearestPlayer(entity)
-	local best, bd, p = nil, nil, entity:GetPos();
+	-- GetPos returns one table shared by all entities: copy first, or the first player's position
+	-- overwrote the entity's and the first player (the host) was always the nearest (a client's
+	-- checkpoint saved the host's spot, owner's playtest 2026-11-20, tests/checkpoint-client.txt)
+	local e = entity:GetPos();
+	local best, bd, px, py, pz = nil, nil, e.x, e.y, e.z;
 	for i, P in COOP_AIPlayers do
 		if (BasicPlayer.IsAlive(P)) then
 			local q = P:GetPos();
-			local d = (p.x-q.x)*(p.x-q.x) + (p.y-q.y)*(p.y-q.y) + (p.z-q.z)*(p.z-q.z);
+			local d = (px-q.x)*(px-q.x) + (py-q.y)*(py-q.y) + (pz-q.z)*(pz-q.z);
 			if (not bd or d < bd) then best, bd = P, d; end
 		end
 	end
@@ -309,20 +313,52 @@ function CoopWrapCutsceneMoves()
 	end
 end
 
--- Checkpoints: GameEvent:OnTimer (Event_Save of a mission's save trigger) reads _localplayer, so
--- on a dedicated server it failed and never set _LastCheckPPos: players respawned at the map
--- start. Run it with the nearest living player as _localplayer; everyone respawns there.
+-- Checkpoints: a mission's save trigger calls GameEvent:Event_Save, which starts a timer; its
+-- OnTimer saves the respawn point at _localplayer's spot: the host's (on a dedicated server
+-- nobody's, and it failed). The engine keeps the OnTimer it found when the entity was made, so a
+-- wrapped OnTimer never ran: a joined player's checkpoint saved where the host stood, and he came
+-- back there (owner's playtest 2026-11-20, tests/checkpoint-client.txt). Event_Save is called from
+-- Lua: it runs both timer steps at once, with the player who reached the checkpoint as _localplayer.
+function CoopCheckpointPlayer(e, sender)
+	local alive = function(P) return type(P) == "table" and P.classname == "Player" and not P.ai and BasicPlayer.IsAlive(P) and P; end
+	if (alive(sender)) then return sender; end
+	-- who set the chain off (COOP LevelEnd COOP_BroadcastEvent: a player walking into a trigger, kept
+	-- along DelayTriggers), if recent
+	local c = COOP_CurrentCause or e.COOP_Cause;
+	if (c and alive(c.P) and _time >= c.t and _time - c.t <= (COOP_EXIT_CAUSE_AGE or 60)) then return c.P; end
+	if (type(sender) == "table" and sender.GetPos) then
+		-- an area trigger on a server is "entered" by itself: the ASI names the player whose areas it
+		-- updates (COOP_AreaUser, as COOP LevelEnd)
+		if (sender.Who == sender and COOP_AreaUser and alive(System:GetEntity(COOP_AreaUser))) then return System:GetEntity(COOP_AreaUser); end
+		if (alive(sender.Who)) then return sender.Who; end
+		return CoopNearestPlayer(sender);
+	end
+	return CoopNearestPlayer(e);
+end
 function CoopWrapGameEvent(e)
 	e.COOP_Wrapped = 1;
-	local old = e.OnTimer;
-	e.OnTimer = function(self, a, b)
+	local old = e.Event_Save;
+	e.Event_Save = function(self, sender)
 		local saved = _localplayer;
-		_localplayer = CoopNearestPlayer(self) or saved;
-		if (_localplayer) then
-			call(%old, {self, a, b}, "x", function(msg) System:LogAlways("coop: checkpoint error: "..tostring(msg)); end);
-			if (_LastCheckPPos and not self.bSaveNow) then
-				CoopMonEvent("S", format("checkpoint %s at %.1f,%.1f,%.1f", self:GetName(), _LastCheckPPos.x, _LastCheckPPos.y, _LastCheckPPos.z));
+		local P = CoopCheckpointPlayer(self, sender);
+		_localplayer = P or saved;
+		-- a dedicated server has no player of its own: Game:TouchCheckPoint reads it (SDK
+		-- CScriptObjectGame::TouchCheckPoint, GetMyPlayer) and would crash; a multiplayer game does
+		-- not save the engine's way anyway
+		local touch = Game.TouchCheckPoint;
+		if (not saved) then Game.TouchCheckPoint = function() end; end
+		call(function(self, sender, old)
+			old(self, sender); -- the stock one: starts the timer
+			self:KillTimer(); -- never left to the stock OnTimer (the host's spot, or none)
+			if (_localplayer and self.OnTimer) then
+				self:OnTimer(); -- Game:OnBeforeSave, bSaveNow
+				self:KillTimer();
+				if (self.bSaveNow) then self:OnTimer(); end -- the respawn point, AI:Checkpoint, the save
 			end
+		end, {self, sender, %old}, "x", function(msg) System:LogAlways("coop: checkpoint error: "..tostring(msg)); end);
+		Game.TouchCheckPoint = touch;
+		if (_LastCheckPPos and P) then
+			CoopMonEvent("S", format("checkpoint %s by %s at %.1f,%.1f,%.1f", self:GetName(), P:GetName(), _LastCheckPPos.x, _LastCheckPPos.y, _LastCheckPPos.z));
 		end
 		_localplayer = saved;
 	end
@@ -705,8 +741,10 @@ function CoopUpdateBots()
 			else
 				local leader = CoopNearestPlayer(bot);
 				if (leader) then
-					local p, q = bot:GetPos(), leader:GetPos();
-					if ((p.x-q.x)*(p.x-q.x) + (p.y-q.y)*(p.y-q.y) > COOP_BOT_FOLLOW*COOP_BOT_FOLLOW) then
+					local p = bot:GetPos();
+					local px, py = p.x, p.y; -- GetPos returns one shared table
+					local q = leader:GetPos();
+					if ((px-q.x)*(px-q.x) + (py-q.y)*(py-q.y) > COOP_BOT_FOLLOW*COOP_BOT_FOLLOW) then
 						bot:SelectPipe(0, "coop_follow", leader:GetName());
 					end
 				end
