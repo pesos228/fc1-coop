@@ -340,11 +340,24 @@ UI.PageCoopFind =
 				n = n + 1;
 				local name = tostring(s.Name or "");
 				if (name == "") then name = "Co-op game"; end
-				Page.Rows[n] = {Name = name, Map = strupper(strsub(map, 1, 1))..strlower(strsub(map, 2)),
+				local row = {Name = name, Map = strupper(strsub(map, 1, 1))..strlower(strsub(map, 2)),
 					Password = (s.Password and s.Password ~= 0) and 1 or 0, Players = tonumber(s.Players) or 0,
 					Limit = tonumber(s.MaxPlayers) or 0, Up = 1, Ping = tonumber(s.Ping), IP = s.IP};
-				System:LogAlways(format("coop: find game: %s | %s | %d/%d | %s | pw %d", Page.Rows[n].Name, Page.Rows[n].Map,
-					Page.Rows[n].Players, Page.Rows[n].Limit, tostring(s.IP), Page.Rows[n].Password));
+				System:LogAlways(format("coop: find game: %s | %s | %d/%d | %s | pw %d", row.Name, row.Map,
+					row.Players, row.Limit, tostring(s.IP), row.Password));
+				-- the search goes out on every network (the ASI, lan.c): a host on two of them (a VPN,
+				-- ZeroTier) answers from each address. One row for one game: the lower ping
+				local _, _, port = strfind(tostring(s.IP or ""), ":(%d+)$");
+				row.Key = format("%s|%s|%s|%d|%d|%d", row.Name, row.Map, tostring(port), row.Players, row.Limit, row.Password);
+				for j = 1, n - 1 do
+					local o = Page.Rows[j];
+					if (o and o.Key == row.Key) then
+						if ((row.Ping or 9999) < (o.Ping or 9999)) then Page.Rows[j] = row; end
+						row = nil;
+						break;
+					end
+				end
+				if (row) then Page.Rows[n] = row; else n = n - 1; end
 			end
 		end
 		System:LogAlways("coop: find game: "..n.." game(s) (lan)");

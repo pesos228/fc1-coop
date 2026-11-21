@@ -1064,6 +1064,7 @@ static void seekTick(BYTE *game)
 }
 
 #include "steam.c"
+#include "lan.c"
 
 static BYTE __fastcall hGameUpdate(void *game, void *edx)
 {
@@ -1298,6 +1299,7 @@ static DWORD __stdcall worker(void *unused)
 		logf("CryGame.dll not loaded in 120 s, nothing hooked");
 		return 0;
 	}
+	lanPatch(); // CryNetwork.dll is in by now (CrySystem loads it before the game)
 	nt = g_base + *(DWORD *)(g_base + 0x3c);
 	if (*(DWORD *)(nt + 8) != CRYGAME_TIMESTAMP) {
 		logf("CryGame.dll timestamp %x is not 1.4.0.1405, nothing hooked", *(DWORD *)(nt + 8));
