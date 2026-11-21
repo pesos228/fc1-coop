@@ -2000,6 +2000,18 @@ function GameRules:OnDamage(hit)
 	end
 	local r = COOP_OldOnDamage(self, hit);
 	if (t and CoopSyncsHP(t)) then COOP_HPDirty[t.id] = t; end -- the clients get the new health this frame (CoopSyncAIHealth)
+	-- the AI's pain cry on the clients (COOP ClientStuff PAIN): a hit runs its client OnDamage only
+	-- on the machine that fired, so not to that one; at most one a third of a second (automatic
+	-- fire); no cry from a blast it is sheltered from (as BasicPlayer:Client_OnDamage)
+	if (t and t.ai and Server and hit.damage and hit.damage > 0 and t.cnt and t.cnt.health and t.cnt.health > 0
+		and abs(_time - (t.COOP_PainAt or -100)) > 0.3
+		and not (hit.explosion and t.IsAffectedByExplosion and t:IsAffectedByExplosion() <= 0)) then
+		t.COOP_PainAt = _time;
+		local from = hit.COOP_ClientHit and s;
+		for i, slot in Server:GetServerSlotMap() do
+			if (not (from and slot:GetPlayerId() == from.id)) then slot:SendCommand("PAIN "..t.id); end
+		end
+	end
 	return r;
 end
 

@@ -1,0 +1,26 @@
+# Mercenaries cry out when hit and when they die on a joined player's game too (owner's playtest
+# 2026-11-20, docs/specs/playtest-2026-11-20.md item 13). The cries are BasicPlayer.PlayOneSound with
+# the AI's painSounds / deathSounds, which BasicAI:OnReset takes from AI_SOUND_TABLES on the server
+# only: the client's copies had none (nil), so its Dead state played nothing (2026-11-21 harness).
+# A hit by somebody else does not run the AI's client OnDamage on the client at all.
+# Counted on the client: PlayOneSound calls for patrol_c with its pain / death table.
+# Run from the repo root: tools/bin/harness.exe test tests/merc-cries.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+sleep 10s
+lua server COOP_God=1
+lua client1 T_Pain=0 T_Death=0 local o=BasicPlayer.PlayOneSound BasicPlayer.PlayOneSound=function(self,t,v) if self and self.GetName and self:GetName()=="patrol_c" and t then if t==self.deathSounds then T_Death=T_Death+1 elseif t==self.painSounds then T_Pain=T_Pain+1 end end return %o(self,t,v) end
+lua server CoopMovePlayer(Harness:Player("client1"), {x=605,y=836.8,z=21})
+sleep 15s
+expect client1 System:GetEntityByName("patrol_c").deathSounds and 1 or 0 => 1
+# the host hits it, then kills it
+lua server local t=System:GetEntityByName("patrol_c") local p=t:GetPos() t:Damage({shooter=_localplayer,target=t,weapon=_localplayer.cnt.weapon,damage=20,ipart=-1,damage_type="normal",landed=1,target_material=Materials["mat_flesh"],pos={x=p.x,y=p.y,z=p.z+1},dir={x=1,y=0,z=0},normal={x=-1,y=0,z=0},impact_force_mul=0,impact_force_mul_final=0,impact_force_mul_final_torso=0})
+sleep 3s
+expect client1 T_Pain => 1
+lua server local t=System:GetEntityByName("patrol_c") local p=t:GetPos() t:Damage({shooter=_localplayer,target=t,weapon=_localplayer.cnt.weapon,damage=1000,ipart=-1,damage_type="normal",landed=1,target_material=Materials["mat_flesh"],pos={x=p.x,y=p.y,z=p.z+1},dir={x=1,y=0,z=0},normal={x=-1,y=0,z=0},impact_force_mul=0,impact_force_mul_final=0,impact_force_mul_final_torso=0})
+sleep 4s
+expect client1 System:GetEntityByName("patrol_c"):GetState() => Dead
+expect client1 T_Death => 1
+expect-no-events
+down

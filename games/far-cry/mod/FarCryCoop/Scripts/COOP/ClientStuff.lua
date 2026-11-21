@@ -223,7 +223,29 @@ end
 function CoopWrapClientReloads()
 	for i, e in System:GetEntities() do
 		if (e.ai and e.cnt and not e.COOP_ReloadWrapped) then CoopWrapClientReload(e); end
+		-- living ones only: a body the client gets later (it joined after the kill) would cry as it
+		-- goes Dead (BasicPlayer.OnBeginDeadState)
+		if (e.ai and e.Properties and not e.COOP_SoundTables and e.cnt and e.cnt.health and e.cnt.health > 0) then CoopClientSoundTables(e); end
 	end
+end
+-- An AI's cries (pain, death) and its other sound tables are set by BasicAI:OnReset from
+-- AI_SOUND_TABLES, which only the server's copy runs (Server_OnInit; Client_OnInit does not): the
+-- client's copy had none, so its Dead state cried nothing (tests/merc-cries.txt). The same fields here.
+function CoopClientSoundTables(e)
+	e.COOP_SoundTables = 1;
+	local t = AI_SOUND_TABLES and AI_SOUND_TABLES[e.Properties.SOUND_TABLE];
+	if (not t) then return; end
+	e.painSounds, e.deathSounds, e.chattersounds, e.breathSounds = t.painSounds, t.deathSounds, t.chattersounds, t.breathSounds;
+	e.jumpsounds, e.landsounds, e.footstepsounds = t.jumpsounds, t.landsounds, t.footstepsounds;
+	if (e.footstepsounds and not e.footsteparray) then e.footsteparray, e.footstepcount = {0, 0, 0}, 1; end
+end
+-- a hit on an AI by somebody else: the client's copy gets no OnDamage, so the server says it (COOP
+-- gamerules GameRules:OnDamage); the client's own hits already cry (same guard: not twice at once)
+ClientStuff.ServerCommandTable["PAIN"] = function(String, tk)
+	if (Game:IsServer()) then return; end
+	local e = System:GetEntity(tonumber(tk[2]) or 0);
+	if (not (e and e.ai and e.painSounds)) then return; end
+	if (not Sound:IsPlaying(e.painSound)) then e.painSound = BasicPlayer.PlayOneSound(e, e.painSounds, 70); end
 end
 
 -- The server dropped a player from a vehicle (COOP gamerules CoopWrapReleaseUser). The paraglider
