@@ -1,0 +1,59 @@
+# Carrier's end as the story leads a joined player there (owner's playtest 2026-11-20,
+# docs/specs/playtest-2026-11-20.md item 19: the client dropped the boat, sailed off, and the level
+# did not end). The mission ends only in this order: Message_GotIt in the hull (Krieger's speech on
+# the phone, Kriegerspeech) enables Message_TheEnd by the boat on the upper deck, which enables
+# Area_Finish, a band over the water north and east of the ship (Shape_Finish). In the playtest
+# nobody passed Message_GotIt (no Kriegerspeech in the host's log), so the area stayed off, as it
+# would in single player; the Doyle line was Message_Area_DontFinish and the gunship Area_DeadlyHeli.
+# Here the client goes the story's way, the host stays at the start: the server takes both triggers
+# from the client, a client driving the boat sets off the area, the exit opens around the boat and
+# the level changes when the countdown runs out.
+# Run from the repo root: tools/bin/harness.exe test tests/carrier-boat-finish.txt
+up -mode host -map carrier -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("carrier")
+wait server players>=2 -t 120s
+wait client1 players>=2 -t 180s
+sleep 20s
+lua server COOP_God=1 COOP_ExitTime=20
+expect server System:GetEntityByName("Area_Finish").Enabled => 0
+# Message_GotIt (2 x 2 x 1 m at 34.6, the floor is at 33.6): on the floor, not in the air above it
+lua server CoopMovePlayer(Harness:Player("client1"), {x=1218.3,y=916.8,z=33.7})
+sleep 4s
+expect server System:GetEntityByName("Message_GotIt").bTriggered => 1
+expect server System:GetEntityByName("Message_TheEnd"):GetState() => Empty
+expect-log server sequence.Kriegerspeech
+expect-log client1 sequence.Kriegerspeech
+sleep 10s
+lua server CoopMovePlayer(Harness:Player("client1"), {x=1289.76,y=949.94,z=44.5})
+sleep 4s
+expect server System:GetEntityByName("Message_TheEnd").bTriggered => 1
+expect server System:GetEntityByName("Area_Finish").Enabled => 1
+# the boat hangs on two chains; a player's shots break them. ChainSwing:OnDamage called from here
+# lets the ropes go (bWasDetached) but the boat stays up at 36 m, in single player too (2026-11-21):
+# so it is put on the water by hand. The playtest's client dropped it with real shots.
+lua server local P=Harness:Player("client1") for i,n in {"ChainSwing13","ChainSwing14"} do local c=System:GetEntityByName(n) local p=c:GetPos() c:OnDamage({shooter=P, pos={x=p.x,y=p.y,z=p.z}, dir={x=0,y=0,z=-1}, impact_force_mul=1}) end
+sleep 2s
+lua server System:GetEntityByName("Zodiac0"):SetPos({x=1286,y=950,z=16.5})
+sleep 5s
+expect server System:GetEntityByName("Zodiac0"):GetPos().z < 20 and 1 or 0 => 1
+expect client1 System:GetEntityByName("Zodiac0"):GetPos().z < 20 and 1 or 0 => 1
+# the client at the wheel, as the server seats a player who pressed use at the boat (VC:OnContactServerT)
+lua server CoopMovePlayer(Harness:Player("client1"), {x=1286.0,y=952.5,z=16.5})
+sleep 3s
+lua server local b=System:GetEntityByName("Zodiac0") local P=Harness:Player("client1") local t=VC.GetAvailablePosition(b,P) t.entity=P VC.AddUserT(b,t)
+sleep 4s
+expect client1 _localplayer.theVehicle and _localplayer.theVehicle:GetName() or "none" => Zodiac0
+# The boat with the client at the wheel is moved up to the band and then into it (y 1105-1121 at
+# x 1219). Driving it there (Harness:Fwd) is not used: with the ropes let go from here the boat stood
+# for seconds and then jumped 200 m across the band in one step (runs/20261121-221812). A boat
+# driven at full speed across the band set it off in a measured run (2026-11-21).
+lua server System:GetEntityByName("Zodiac0"):SetPos({x=1219,y=1085,z=16.5})
+sleep 3s
+expect server System:GetEntityByName("Area_Finish").triggeredIn => 0
+lua server System:GetEntityByName("Zodiac0"):SetPos({x=1219,y=1113,z=16.5})
+expect-log server exit.open.by.client1.\(Area_Finish\) 20s
+expect client1 COOP_ExitView and 1 or 0 => 1
+wait server level=fort -t 60s
+wait client1 level=fort -t 180s
+wait client1 players>=2 -t 120s
+expect-no-events
+down
