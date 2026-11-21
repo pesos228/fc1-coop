@@ -184,7 +184,14 @@ Game:AddCommand("coop_difficulty", "CoopDifficulty(%%)", "coop_difficulty [0-4|n
 -- FarCryCoop: start a campaign map as a co-op server, e.g. "coop_map Pier"
 function CoopMap(name)
 	-- a new game (not the next level, CoopSaveLoadouts): the last game's save points are gone
-	if (not COOP_MapChanging) then COOP_SavePoint, COOP_RespawnOwed = {}, {}; end
+	if (not COOP_MapChanging) then
+		COOP_SavePoint, COOP_RespawnOwed = {}, {};
+		-- and their equipment: a map started by hand gives the mission's own, as single player
+		-- (owner's decision 2026-11-21; it gave everybody what the host's game still kept from
+		-- any earlier map); a save load gives the save's (CoopApplyLoad). The last game's save is
+		-- not this one's: a player leaving wrote this game's progress into it (CoopWriteProgress).
+		if (not COOP_PendingLoad) then COOP_Progress, COOP_Owed, COOP_LastSave = {}, {}, nil; end
+	end
 	COOP_MapChanging = nil;
 	if (COOP_Difficulty) then CoopApplyDifficulty(tonumber(COOP_Difficulty)); end -- the Co-op menu sets it
 	local mission = Game:GetMapDefaultMission(name);

@@ -1,0 +1,29 @@
+# A map started by hand (Co-op > Launch, coop_map: a new game, not the next level or a save) gives
+# the mission's own starting equipment (owner's decision 2026-11-21, docs/specs/playtest-2026-11-20.md
+# item 18): the host's game kept every player's last equipment from any earlier map and gave it
+# back to a player who came in again. The next level (tests/level-change.txt) and a save load
+# (tests/progress.txt) still bring it.
+# Run from the repo root: tools/bin/harness.exe test tests/new-game-loadout.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=1;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+sleep 20s
+lua server COOP_God=1
+lua server CoopGiveLoadout(Harness:RemotePlayer(), {weapons={"Shotgun","SniperRifle"}, ammo={Shotgun=17, Sniper=23}, current="Shotgun", clips={Shotgun={fm=0, clip={5}}}})
+sleep 2s
+expect server strfind(Harness:Loadout(Harness:RemotePlayer()), "Shotgun") and 1 or 0 => 1
+# client1 leaves (its equipment is kept for it), the host starts Training anew
+lua client1 Game:Disconnect()
+wait server players<=1 -t 30s
+join server coop_map training
+wait server level=training -t 180s
+sleep 10s
+join client1 #Game:Connect("127.0.0.1",1,1)
+wait server players>=2 -t 120s
+wait client1 players>=2 -t 150s
+sleep 15s
+# Training's start: nothing, not the Shotgun
+lua server System:LogAlways("T loadout "..Harness:Loadout(Harness:RemotePlayer()))
+expect server strfind(Harness:Loadout(Harness:RemotePlayer()), "Shotgun") and 1 or 0 => 0
+expect client1 strfind(Harness:Loadout(_localplayer), "Shotgun") and 1 or 0 => 0
+down
