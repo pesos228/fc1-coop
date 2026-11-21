@@ -1237,6 +1237,18 @@ static char g_realPath[300]; // <game>\Bin32\CryGame.dll
 __declspec(dllexport) void *__cdecl CreateGameInstance(void)
 {
 	void *(__cdecl *create)(void);
+	// Loaded as the mod's CryGame.dll, after CryInput built its key table with the layout of the
+	// moment: with a Russian one the bindings game.cfg holds ("w", "c", ...) matched no key, were
+	// dropped, and the game wrote the empty ones back on quit (owner's playtest 2026-11-20,
+	// docs/specs/playtest-2026-11-20.md item 27). The worker rebuilt the table too late (a race with
+	// CXGame::Init, which reads game.cfg right after this call): rebuilt here, on the main thread.
+	if (g_proxy && !g_server) {
+		static int done;
+		if (!done) {
+			done = 1;
+			keyboardUS();
+		}
+	}
 	if (!g_real) {
 		char v[20];
 		DWORD h[1];
@@ -1279,7 +1291,10 @@ static DWORD __stdcall worker(void *unused)
 	static const BYTE gw[] = {0x55, 0x8b, 0xec, 0xb8, 0x00, 0x10, 0, 0};    // push ebp; mov ebp,esp; mov eax,1000h
 	BYTE *nt;
 	int i;
-	if (!g_server) // first, before CryInput initialises; the dedicated server has no input
+	// first, before CryInput initialises; the dedicated server has no input. As the mod's
+	// CryGame.dll CryInput is up already: CreateGameInstance does it, before the game reads its key
+	// bindings
+	if (!g_server && !g_proxy)
 		keyboardUS();
 	{
 		BYTE *cs;
