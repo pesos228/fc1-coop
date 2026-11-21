@@ -112,6 +112,26 @@ function CoopWrapAnim(e)
 		return %pipe(self, anim, a, b, c, d);
 	end
 end
+-- An AI's spoken lines play only on the machine that says them: the server. Readability lines
+-- (C++, CAIHandler::DoReadibilityPack) come here from the ASI (FIX 18) with the line it picked,
+-- the ones from Lua (BasicAI:Say: conversations, idle talk) from CoopWrapSay. The clients play
+-- the same file on their copy (SAY, COOP ClientStuff). min and max in thousandths (no float in the ASI).
+function CoopSay(id, volume, min1000, max1000, file)
+	local e = System:GetEntity(id);
+	if (not (e and Server)) then return; end
+	Server:BroadcastCommand(format("SAY %d %d %.2f %.2f %s", id, volume, min1000 / 1000, max1000 / 1000, file));
+	CoopMonEvent("S", "say "..e:GetName().." "..file);
+end
+function CoopWrapSay(e)
+	e.COOP_SayWrapped = 1;
+	local say = e.Say;
+	e.Say = function(self, phrase, conv)
+		if (type(phrase) == "table" and phrase.soundFile) then
+			CoopSay(self.id, phrase.Volume or 255, (phrase.min or 12) * 1000, (phrase.max or 200) * 1000, phrase.soundFile);
+		end
+		return %say(self, phrase, conv);
+	end
+end
 function CoopUpdateKeys()
 	local keep, k = {}, 0;
 	for i = 1, getn(COOP_KeyDue) do
@@ -1707,6 +1727,7 @@ function GameRules:OnUpdate(DeltaTime)
 	local wake2 = COOP_WAKE_RADIUS * COOP_WAKE_RADIUS
 	for i, e in System:GetEntities() do
 		if e.ai and not e.COOP_AnimWrapped then CoopWrapAnim(e) end
+		if e.ai and e.Say and not e.COOP_SayWrapped then CoopWrapSay(e) end
 		if e.classname == "GameEvent" and not e.COOP_Wrapped then CoopWrapGameEvent(e) end
 		if (e.Event_Hide or e.Event_UnHide) and not e.COOP_HideWrapped then CoopWrapHide(e) end
 		if e.IsValidSource and e.Properties and e.Properties.bOnlyMyPlayer and not e.COOP_ProxWrapped then CoopWrapProximity(e) end

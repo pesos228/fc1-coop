@@ -1,0 +1,23 @@
+# Mercenaries' lines reach a joined player (owner's playtest 2026-11-20,
+# docs/specs/playtest-2026-11-20.md item 13: on the client the mercenaries said nothing). A
+# readability line is picked and played in C++ (CXPuppetProxy::SendAuxSignal ->
+# CAIHandler::DoReadibilityPack, SDK) on the machine that runs the AI, the server; the server now
+# sends the line it picked (ASI FIX 18 -> COOP gamerules CoopSay -> SAY, COOP ClientStuff).
+# Training, patrol_c: IDLE_TO_THREATENED always has a line in the voice packs (probabilities
+# sum to 1000). The client stands by it, so the AI is awake.
+# Run from the repo root: tools/bin/harness.exe test tests/merc-lines.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+sleep 10s
+lua server COOP_God=1
+lua server CoopMovePlayer(Harness:Player("client1"), {x=605,y=836.8,z=21})
+# the AI wakes with the player by it (a line asked for at 8 s was not said, at 25 s it was)
+sleep 20s
+lua server local e=System:GetEntityByName("patrol_c") BasicAI.Readibility(e, "IDLE_TO_THREATENED", 1)
+expect-log server say.patrol_c.Languages/voicepacks/ 10s
+expect-log client1 say.patrol_c.Languages/voicepacks/ 10s
+lua server local e=System:GetEntityByName("patrol_c") BasicAI.Readibility(e, "IDLE_TO_THREATENED", 1)
+sleep 5s
+expect-no-events
+down

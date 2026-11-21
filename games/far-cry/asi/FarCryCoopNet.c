@@ -682,6 +682,85 @@ static __declspec(naked) void hArea(void)
 	}
 }
 
+// FIX 18: mercenaries' lines on the clients. An AI's readability line (spotted you, lost you,
+// under fire, ...) is a C++ path: CXPuppetProxy::SendAuxSignal -> CAIHandler::DoReadibilityPack
+// (SDK AIHandler.cpp) picks a line from the AI's sound pack at random and plays it with
+// ILipSync::LoadDialog on the machine that runs the AI: the server. Clients heard nothing. Just
+// before that call (0x330b68d7: push [ebp-0x1c] volume, push [ebp-0x24] file; [ebp-0x14] min,
+// [ebp-0x18] max, esi = the entity) the server hands the chosen line to Lua, CoopSay (COOP
+// gamerules), which sends it to the clients (SAY, COOP ClientStuff: entity:SayDialog).
+static void *oSay;
+static DWORD f2ms(float f);
+static void luaRun(const char *buf, DWORD n)
+{
+	static void *ss;
+	void *sys;
+	if (!ss) {
+		sys = getISystem ? getISystem() : 0;
+		ss = sys ? ((void *(__fastcall *)(void *, void *))VFN(sys, 0x64))(sys, 0) : 0;
+		if (!ss)
+			return;
+	}
+	((BYTE(__fastcall *)(void *, void *, const char *, DWORD))VFN(ss, 0x0c))(ss, 0, buf, n);
+}
+static DWORD putNum(char *b, DWORD n, DWORD v)
+{
+	char tmp[12];
+	DWORD k = 0;
+	do
+		tmp[k++] = (char)('0' + v % 10);
+	while (v /= 10);
+	while (k)
+		b[n++] = tmp[--k];
+	return n;
+}
+static void __cdecl sayLine(void *ent, const char *file, int volume, float fmin, float fmax)
+{
+	static const char head[] = "CoopSay(";
+	char buf[300];
+	DWORD n = 0, i, id, mn, mx;
+	if (!hosting() || !ent || IsBadReadPtr(file, 1))
+		return;
+	for (i = 0; file[i]; i++) // a plain path only: it goes into a Lua string
+		if (i > 200 || file[i] == '"' || file[i] == '\\' || (BYTE)file[i] < 0x20)
+			return;
+	id = ((WORD(__fastcall *)(void *, void *))VFN(ent, 0xc4))(ent, 0);
+	mn = (fmin > 0.f && fmin < 100000.f) ? f2ms(fmin) : 0; // in thousandths: no %f here
+	mx = (fmax > 0.f && fmax < 100000.f) ? f2ms(fmax) : 0;
+	for (i = 0; head[i]; i++)
+		buf[n++] = head[i];
+	n = putNum(buf, n, id);
+	buf[n++] = ',';
+	n = putNum(buf, n, (DWORD)(volume < 0 ? 0 : volume));
+	buf[n++] = ',';
+	n = putNum(buf, n, mn);
+	buf[n++] = ',';
+	n = putNum(buf, n, mx);
+	buf[n++] = ',';
+	buf[n++] = '"';
+	for (i = 0; file[i]; i++)
+		buf[n++] = file[i];
+	buf[n++] = '"';
+	buf[n++] = ')';
+	buf[n] = 0;
+	luaRun(buf, n);
+}
+static __declspec(naked) void hSay(void)
+{
+	__asm {
+		pushad
+		push dword ptr [ebp - 0x18] // max
+		push dword ptr [ebp - 0x14] // min
+		push dword ptr [ebp - 0x1c] // volume
+		push dword ptr [ebp - 0x24] // file
+		push esi                    // the entity
+		call sayLine
+		add esp, 20
+		popad
+		jmp dword ptr [oSay]
+	}
+}
+
 static DWORD g_warns;
 static void __cdecl logWarn(const char *fmt, va_list va)
 { // log only the raw format: wvsprintfA has no %f, so formatting float arguments could
@@ -1351,6 +1430,10 @@ static DWORD __stdcall worker(void *unused)
 	{
 		static const BYTE fl[] = {0xd9, 0x05, 0xff, 0xff, 0xff, 0xff}; // fld dword ptr [0x330ee61c] (absolute, relocatable)
 		hook(CG(0x330ba317), 6, fl, hJump, &oJump, "CXPuppetProxy jump registered");
+	}
+	{
+		static const BYTE sp[] = {0xff, 0x75, 0xe4, 0xff, 0x75, 0xdc}; // push [ebp-1Ch]; push [ebp-24h]
+		hook(CG(0x330b68d7), 6, sp, hSay, &oSay, "CAIHandler::DoReadibilityPack LoadDialog");
 	}
 	{ // every process: a listen host runs remote players' areas too (remoteAreas checks hosting())
 		static const BYTE je[] = {0x0f, 0x84, 0x94, 0x00, 0x00, 0x00}; // je +0x94 (skip area block)

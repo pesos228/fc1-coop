@@ -953,6 +953,18 @@ ClientStuff.ServerCommandTable["ANIM"] = function(String, toktable)
 	end
 end
 
+-- an AI's spoken line, as the server played it (COOP gamerules CoopSay): "SAY <id> <volume> <min>
+-- <max> <file>", played on our copy of the AI as BasicAI:Say does (lips and all)
+ClientStuff.ServerCommandTable["SAY"] = function(String, tk)
+	if (Game:IsServer()) then return; end
+	local e = System:GetEntity(tonumber(tk[2]) or 0);
+	local file = tk[6] and strsub(String, strlen("SAY "..tk[2].." "..tk[3].." "..tk[4].." "..tk[5].." ") + 1);
+	if (not (e and e.SayDialog and file and file ~= "")) then return; end
+	local r = call(e.SayDialog, {e, file, tonumber(tk[3]) or 255, tonumber(tk[4]) or 12, tonumber(tk[5]) or 200, SOUND_RADIUS}, "x", function(msg) System:LogAlways("coop: SAY error: "..tostring(msg)); end);
+	-- SayDialog gives nothing back when it could not play (no lips, no such file)
+	CoopMonEvent("C", (r and "say " or "say failed ")..e:GetName().." "..file);
+end
+
 -- sequences forwarded by the server (see COOP gamerules); names may contain spaces ("HIDE ALL").
 -- Cutscenes play here too: only a dedicated server turns them off (it has no input or sound,
 -- coop_map), and it still forwards every sequence it starts. A client has both.
