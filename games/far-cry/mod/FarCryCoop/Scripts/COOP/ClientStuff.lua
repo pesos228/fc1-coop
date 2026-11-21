@@ -641,16 +641,51 @@ ClientStuff.ServerCommandTable["MHUD"] = function(String, toktable)
 	-- the dedicated server has no string table: Localize("X") gave it "@X", translate here
 	if (strsub(text, 1, 1) == "@" and op ~= "radar") then text = Localize(strsub(text, 2)); end
 	CoopMonEvent("C", "hud "..tostring(op).." "..text);
+	CoopWrapClientHud();
+	COOP_HudFromServer = 1;
 	if (op == "msg") then Hud:AddMessage(text);
 	elseif (op == "push") then Hud:PushObjective({}, text);
 	elseif (op == "done") then Hud:CompleteObjective(text);
 	elseif (op == "flash") then Hud:FlashObjectives();
 	elseif (op == "radar") then Hud:SetRadarObjective(text); end
+	COOP_HudFromServer = nil;
+end
+-- A joined player's game runs the mission too: its own trigger copies give the same messages and
+-- objectives the server forwards, and every hint showed twice (owner's playtest 2026-11-20,
+-- docs/specs/playtest-2026-11-20.md item 9: "@NewObjective", "@HintToDisplayYou"). The same text from
+-- the other source within COOP_HUD_TWIN s is the same one: shown once. Two from one source (two
+-- pickups) both show. The flag lives in Hud itself, so a reloaded Hud gets wrapped again.
+COOP_HUD_TWIN = 4
+COOP_HudSeen = {} -- "op|text" -> {t = _time, server = 1 or nil}
+function CoopHudTwin(op, text)
+	local key = op.."|"..tostring(text);
+	local s, from = COOP_HudSeen[key], COOP_HudFromServer;
+	if (s and _time >= s.t and _time - s.t < COOP_HUD_TWIN and s.server ~= from) then
+		COOP_HudSeen[key] = nil; -- once: a third one is a new message
+		return 1;
+	end
+	COOP_HudSeen[key] = {t = _time, server = from};
+end
+function CoopWrapClientHud()
+	if (Game:IsServer() or not Hud or Hud.COOP_ClientWrapped) then return; end
+	Hud.COOP_ClientWrapped = 1;
+	local oldMsg, oldPush = Hud.AddMessage, Hud.PushObjective;
+	Hud.AddMessage = function(self, text, a, b, c)
+		if (CoopHudTwin("msg", (type(text) == "string" and strsub(text, 1, 1) == "@") and Localize(strsub(text, 2)) or text)) then return; end
+		return %oldMsg(self, text, a, b, c);
+	end
+	if (oldPush) then
+		Hud.PushObjective = function(self, pos, text, a, b)
+			if (CoopHudTwin("push", (type(text) == "string" and strsub(text, 1, 1) == "@") and Localize(strsub(text, 2)) or text)) then return; end
+			return %oldPush(self, pos, text, a, b);
+		end
+	end
 end
 -- ask for the objectives given before we joined
 Coop_DefaultOnSetPlayer = ClientStuff.OnSetPlayer;
 function ClientStuff:OnSetPlayer()
 	Coop_DefaultOnSetPlayer(self);
+	CoopWrapClientHud(); -- before the mission gives its first messages
 	if (not Game:IsServer()) then Client:SendCommand("HUDSYNC"); end
 	-- who we are, so the host gives us our own equipment back after a reconnect or a restart
 	-- (COOP gamerules CoopSetKey): COOP_PlayerKey (the Steam ID, steam.c), else the player name we asked

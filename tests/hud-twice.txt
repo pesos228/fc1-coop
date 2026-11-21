@@ -1,0 +1,23 @@
+# A joined player sees a mission's chat lines once (owner's playtest 2026-11-20,
+# docs/specs/playtest-2026-11-20.md item 9): its own game runs the mission's triggers too, and the
+# server forwards the same lines (MHUD, COOP gamerules CoopWrapHud), so every hint at Training's
+# start ("@NewObjective", "@HintToDisplayYou") showed twice. The host's own lines stay single.
+# Run from the repo root: tools/bin/harness.exe test tests/hud-twice.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+sleep 30s
+lua server COOP_God=1
+# the lines that reach the chat (after any filter), by text
+lua server T_N={} local o=Hud.ProcessAddMessage Hud.ProcessAddMessage=function(s,list,text,a,b,c) if (list==s.messages) then T_N[text]=(T_N[text] or 0)+1 end return %o(s,list,text,a,b,c) end
+lua client1 T_N={} local o=Hud.ProcessAddMessage Hud.ProcessAddMessage=function(s,list,text,a,b,c) if (list==s.messages) then T_N[text]=(T_N[text] or 0)+1 end return %o(s,list,text,a,b,c) end
+lua server function T_Max() local m,s=0,"" for k,v in T_N do if (v>m) then m=v end s=s..k.."="..v.." " end System:LogAlways("T chat "..s) return m end
+lua client1 function T_Max() local m,s=0,"" for k,v in T_N do if (v>m) then m=v end s=s..k.."="..v.." " end System:LogAlways("T chat "..s) return m end
+# client1 walks into the first hint triggers (HUDmessage1, ProximityTrigger67)
+lua server CoopMovePlayer(Harness:RemotePlayer(), {x=326.9,y=1006.0,z=24})
+sleep 15s
+lua server CoopMovePlayer(Harness:RemotePlayer(), {x=355.7,y=1006.5,z=34})
+sleep 15s
+expect client1 getn(T_N) >= 0 and T_Max() => 1
+expect server T_Max() => 1
+down
