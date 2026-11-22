@@ -2766,9 +2766,25 @@ function CoopAdminCmd(slot, tk)
 		CoopVoteTell(slot, "Only the host can do that.");
 		return;
 	end
+	if (tk[2] == "map") then return CoopAdminMap(slot, tk[3]); end
 	local t = Server:GetServerSlotByEntityId(tonumber(tk[3]) or 0);
 	if (not t or (tk[2] ~= "kick" and tk[2] ~= "ban")) then return; end
 	CoopAdminKickSlot(t, tk[2] == "ban");
+end
+-- "ADMIN map <map>" (the host's "Change now" on the Call a vote page, MenuScreens/CoopVote.lua;
+-- owner's playtest 2026-11-20 item 6): the map changes for everyone as after a passed vote, no
+-- vote. A vote that is on ends: the level changes anyway.
+function CoopAdminMap(slot, arg)
+	local map;
+	for i, m in COOP_VOTE_MAPS do
+		if (strlower(m) == strlower(tostring(arg))) then map = m; end
+	end
+	if (not map) then CoopVoteTell(slot, "No such map."); return; end
+	if (COOP_PendingLoad or COOP_PendingMap or COOP_Exit) then CoopVoteTell(slot, "Not now: the level is changing."); return; end
+	if (COOP_Vote) then CoopVoteEnd(COOP_Vote, nil, 1); end
+	CoopMonEvent("S", "admin map "..map);
+	Server:BroadcastCommand(format("VOTEMSG The host changed the map to %s.", map));
+	COOP_PendingMap = map; -- GameRules:OnUpdate changes it, as a level end does
 end
 
 -- Who is in, for the player list of the in-game menu: "PLIST <serial> <entity id>:<Steam ID or

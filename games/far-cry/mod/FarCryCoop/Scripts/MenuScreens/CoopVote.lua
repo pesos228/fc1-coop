@@ -86,6 +86,18 @@ UI.PageCoopVote =
 				UI.PageCoopVote.FillTargets();
 			end,
 		},
+		-- the host changes the map at once, without a vote (owner's playtest 2026-11-20 item 6;
+		-- COOP gamerules CoopAdminMap takes it from the host's slot only); shown for a map choice
+		ChangeNow =
+		{
+			skin = UI.skins.BottomMenuButton,
+			left = 780 - 180 - 200,
+			tabstop = 4,
+			text = "Change now",
+			OnCommand = function(Sender)
+				if (UI.PageCoopVote.ChangeNow()) then GotoPage("$Return$"); end
+			end,
+		},
 		TargetText = { skin = UI.skins.Label, left = 210, top = 200, width = 180, text = "Player or map", },
 		TargetCombo =
 		{
@@ -134,6 +146,7 @@ UI.PageCoopVote =
 		GUI.TargetCombo:Clear();
 		P.Targets = {};
 		local kind = P.KindCmd[tonumber(GUI.KindCombo:GetSelectionIndex()) or 1] or "kick";
+		if (kind == "map" and Game:IsServer()) then UI:ShowWidget(GUI.ChangeNow); else UI:HideWidget(GUI.ChangeNow); end
 		if (kind == "map") then
 			for i, m in UI.PageCoop.Maps do
 				local n = GUI.TargetCombo:AddItem(m);
@@ -148,6 +161,16 @@ UI.PageCoopVote =
 			end
 		end
 		GUI.TargetCombo:SelectIndex(1);
+	end,
+
+	-- 1: sent (the host, a map chosen)
+	ChangeNow = function()
+		local P = UI.PageCoopVote;
+		local kind = P.KindCmd[tonumber(P.GUI.KindCombo:GetSelectionIndex()) or 0];
+		local map = P.Targets[tonumber(P.GUI.TargetCombo:GetSelectionIndex()) or 0];
+		if (kind ~= "map" or not map or not Client or not Game:IsServer()) then return; end
+		Client:SendCommand("ADMIN map "..map);
+		return 1;
 	end,
 
 	-- 1: sent
