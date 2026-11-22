@@ -1,0 +1,32 @@
+# The host changes the map from the menu at once, without a vote (owner's playtest 2026-11-20,
+# docs/specs/playtest-2026-11-20.md item 6): Call a vote → Change the map → a map → "Change now"
+# (MenuScreens/CoopVote.lua, "ADMIN map <map>", COOP gamerules CoopAdminMap). A joined player has no
+# such button, and the server refuses the line from anybody but the host.
+# Run from the repo root: tools/bin/harness.exe test tests/admin-map.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+sleep 20s
+# a joined player: no button, and the line refused
+lua client1 Game:HideMenu() Game:SendMessage("Switch") GotoPage("CoopVote")
+sleep 1s
+lua client1 local G=UI.PageCoopVote.GUI G.KindCombo:SelectIndex(3) G.KindCombo.OnChanged(G.KindCombo)
+expect client1 tostring(UI:IsWidgetVisible(UI.PageCoopVote.GUI.ChangeNow)) => nil
+lua client1 Client:SendCommand("ADMIN map Fort")
+expect-log server admin.map.from.client1.refused 5s
+lua client1 Game:HideMenu()
+# the host: Carrier, now
+lua server Game:HideMenu() Game:SendMessage("Switch") GotoPage("CoopVote")
+sleep 1s
+lua server local G=UI.PageCoopVote.GUI G.KindCombo:SelectIndex(3) G.KindCombo.OnChanged(G.KindCombo) G.TargetCombo:SelectIndex(2)
+expect server tostring(UI:IsWidgetVisible(UI.PageCoopVote.GUI.ChangeNow)) => 1
+expect server UI.PageCoopVote.GUI.TargetCombo:GetSelection() => Carrier
+lua server UI.PageCoopVote.GUI.ChangeNow.OnCommand(UI.PageCoopVote.GUI.ChangeNow)
+expect-log server admin.map.Carrier 5s
+expect-log client1 The.host.changed.the.map.to.Carrier 10s
+sleep 10s
+wait server players>=2 -t 180s
+wait client1 players>=2 -t 240s
+expect server strlower(Game:GetLevelName()) => carrier
+expect client1 strlower(Game:GetLevelName()) => carrier
+down
