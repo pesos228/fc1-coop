@@ -83,7 +83,11 @@ function GotoPage(PageName, Back, HideBackground)
 	if (PageName == "Multiplayer") then PageName = "Coop"; end
 	-- in a co-op game "Main Menu" (Options and the other pages) leads back to the co-op Esc menu
 	-- (MenuScreens/CoopInGame.lua), not to the game's own in-game main screen
-	if (PageName == "$MainScreen$" and ClientStuff and ClientStuff.CoopMenu) then PageName = ClientStuff:GetInGameMenuName(); end
+	-- with the menu's dark panel (BackScreen "BackStatic"): the "Main Menu" entries of the game's
+	-- pages and of Co-op ask for none (showback 0, right for the game's own main screen), and the
+	-- Esc menu came back with its list over the bare background (owner's playtest 2026-11-20,
+	-- docs/specs/playtest-2026-11-20.md item 3)
+	if (PageName == "$MainScreen$" and ClientStuff and ClientStuff.CoopMenu) then PageName, Back = ClientStuff:GetInGameMenuName(), nil; end
 	return COOP_GotoPage(PageName, Back, HideBackground);
 end
 
