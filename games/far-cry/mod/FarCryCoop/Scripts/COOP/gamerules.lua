@@ -114,15 +114,22 @@ function CoopWrapAnim(e)
 	CoopWrapAttach(e);
 end
 -- What an AI holds for its job is loaded and bound to its bones by the behaviours, which run on
--- the server only: Idle_Any (LoadObject + AttachObjectToBone: the fishing rod of Idle_Fish, ...),
--- Job_CarryBox (AttachToBone of an AICrate, the crate drawn off, SetPos where it is put down).
--- The clients' copies played the job's animations (ANIM) with the gun in hand, the crates never
--- moved (owner's playtest 2026-11-20, item 11). The server sends each call ("ATT <id> <op> ...",
--- COOP ClientStuff) and keeps what is held now for a player who joins later (CoopSendAttach).
-COOP_Att = {}; -- [id] = {load = {[slot] = "scale file"}, draw = {[slot] = mode}, bone = {[bone] = {[slot or "e"..child] = args}}}; this file runs on every map load
-function CoopAttOf(id)
-	if (not COOP_Att[id]) then COOP_Att[id] = {load = {}, draw = {}, bone = {}}; end
-	return COOP_Att[id];
+-- the server only: Idle_Any (LoadObject + AttachObjectToBone: the fishing rod of Idle_Fish, a
+-- cigarette in "Bip01 L Hand", ...), Job_CarryBox (AttachToBone of an AICrate, the crate drawn off,
+-- SetPos where it is put down). Where the gun is (cnt:HoldGun in the hands on weapon_bone,
+-- cnt:HolsterGun on the back) is not sent either: a relaxed AI (bGunReady 0, BasicAI:InitAIRelaxed)
+-- had its gun in hand on the clients, and carried the crate with it. The clients' copies played
+-- the job's animations (ANIM) with the gun in hand, the crates never moved (owner's playtest
+-- 2026-11-20, item 11). The server sends each call ("ATT <id> <op> ...", COOP ClientStuff) and
+-- keeps what is held now for a player who joins later (CoopSendAttach).
+COOP_Att, COOP_AttSent = {}, {}; -- [id] = {name, load = {[slot] = "scale file"}, draw = {[slot] = mode}, bone = {[bone] = {[slot or "e"..child] = args}}, gun}; this file runs on every map load
+function CoopAttOf(e)
+	local a = COOP_Att[e.id];
+	if (not (a and a.name == e:GetName())) then -- an id given to a new entity
+		a = {name = e:GetName(), load = {}, draw = {}, bone = {}};
+		COOP_Att[e.id] = a;
+	end
+	return a;
 end
 function CoopAttSend(id, s)
 	if (Server) then Server:BroadcastCommand("ATT "..id.." "..s); end
@@ -135,6 +142,9 @@ function CoopPassOn(f, self, arg)
 	t.n = arg.n + 1;
 	return call(f, t);
 end
+function CoopAttBoneOk(bone)
+	return type(bone) == "string" and bone ~= "" and strlen(bone) < 64 and not strfind(bone, "%c");
+end
 function CoopWrapAttachDraw(e, carried)
 	-- the AI's own slots, and a crate carried by it: drawn off while carried, put down with SetPos
 	if (e.COOP_AttDrawWrapped) then return; end
@@ -143,7 +153,7 @@ function CoopWrapAttachDraw(e, carried)
 	e.DrawObject = function(self, ...)
 		local slot, mode = arg[1], arg[2];
 		if (type(slot) == "number" and type(mode) == "number") then
-			CoopAttOf(self.id).draw[slot] = mode;
+			CoopAttOf(self).draw[slot] = mode;
 			CoopAttSend(self.id, format("D %d %d", slot, mode));
 		end
 		return CoopPassOn(%draw, self, arg);
@@ -163,57 +173,88 @@ function CoopWrapAttach(e)
 	CoopWrapAttachDraw(e);
 	e.LoadObject = function(self, ...)
 		local file, slot, scale = arg[1], arg[2], arg[3];
-		if (type(file) == "string" and type(slot) == "number" and not strfind(file, "[%c]")) then
+		if (type(file) == "string" and type(slot) == "number" and not strfind(file, "%c")) then
 			local s = format("%d %s", tonumber(scale) or 0, file);
-			CoopAttOf(self.id).load[slot] = s;
+			CoopAttOf(self).load[slot] = s;
 			CoopAttSend(self.id, format("L %d %s", slot, s));
 		end
 		return CoopPassOn(%load, self, arg);
 	end
+	-- bone names have spaces ("Bip01 L Hand"): the bone goes last
 	e.AttachObjectToBone = function(self, ...)
 		local slot, bone, multi, zoff = arg[1], arg[2], arg[3], arg[4];
-		if (type(slot) == "number" and type(bone) == "string" and not strfind(bone, "[%s%c]")) then
+		if (type(slot) == "number" and CoopAttBoneOk(bone)) then
 			local s = format("%d %d %s", (multi and multi ~= 0) and 1 or 0, (zoff and zoff ~= 0) and 1 or 0, bone);
-			local b = CoopAttOf(self.id).bone;
+			local b = CoopAttOf(self).bone;
 			b[bone] = b[bone] or {};
 			b[bone][slot] = format("A %d %s", slot, s);
 			CoopAttSend(self.id, b[bone][slot]);
 		end
 		return CoopPassOn(%att, self, arg);
 	end
-	-- the behaviours detach everything on the bone (Job_CarryBox: no handle, Idle_Any: a table)
+	-- the behaviours detach everything on the bone (Job_CarryBox: no handle, Idle_Any: a table);
+	-- what was loaded for it is done with (Idle_Any RemoveAttachments: drawn off)
 	e.DetachObjectToBone = function(self, ...)
 		local bone = arg[1];
-		if (type(bone) == "string" and not strfind(bone, "[%s%c]")) then
-			CoopAttOf(self.id).bone[bone] = nil;
+		if (CoopAttBoneOk(bone)) then
+			local a = CoopAttOf(self);
+			for k, v in (a.bone[bone] or {}) do
+				if (type(k) == "number") then a.load[k] = nil; a.draw[k] = nil; end
+			end
+			a.bone[bone] = nil;
 			CoopAttSend(self.id, "X "..bone);
 		end
 		return CoopPassOn(%det, self, arg);
 	end
 	e.AttachToBone = function(self, ...)
 		local child, bone = arg[1], arg[2];
-		if (type(child) == "table" and child.id and type(bone) == "string" and not strfind(bone, "[%s%c]")) then
+		if (type(child) == "table" and child.id and CoopAttBoneOk(bone)) then
 			CoopWrapAttachDraw(child, 1);
-			local b = CoopAttOf(self.id).bone;
+			local b = CoopAttOf(self).bone;
 			b[bone] = b[bone] or {};
 			b[bone]["e"..child.id] = format("B %d %s", child.id, bone);
 			CoopAttSend(self.id, b[bone]["e"..child.id]);
 		end
 		return CoopPassOn(%bind, self, arg);
 	end
+	-- the gun: in the hands (1) or on the back (0). Only calls are sent, from the first one on:
+	-- the one at spawn (Job_* OnSpawn -> BasicAI:InitAIRelaxed -> HolsterGun) comes before the AI
+	-- has a weapon selected, does nothing (SDK CPlayer::SetWeaponPositionState), and the gun is
+	-- in hand on every machine (2026-11-22 harness: Training 1stguy, Job_Observe, bGunReady 0,
+	-- rifle in hand on the host). A call that does not change it does nothing on either side.
+	local cnt = e.cnt;
+	if (type(cnt) ~= "table" or not (cnt.HoldGun and cnt.HolsterGun)) then return; end
+	local gun = function(name, v) -- Lua 4: an upvalue comes from the enclosing function only
+		local f, ent = %cnt[name], %e;
+		%cnt[name] = function(self, ...)
+			local a = CoopAttOf(%ent);
+			if (a.gun ~= %v) then
+				a.gun = %v;
+				CoopAttSend(%ent.id, "G "..%v);
+			end
+			return CoopPassOn(%f, self, arg);
+		end
+	end
+	gun("HoldGun", 1);
+	gun("HolsterGun", 0);
 end
--- a player who joins later (CoopHudSync, again on each respawn: the client drops what is on the
--- bone first, so it is not bound twice)
+-- a player who joins later, once per map (CoopHudSync comes again on each respawn: its copies
+-- already have it all, and a second X would take their guns off the bone)
 function CoopSendAttach(server_slot)
+	local sid = server_slot:GetId();
+	if (COOP_AttSent[sid]) then return; end
+	COOP_AttSent[sid] = 1;
 	for id, a in COOP_Att do
 		local e = System:GetEntity(id);
-		if (e) then
+		if (not (e and e:GetName() == a.name)) then
+			COOP_Att[id] = nil;
+		else
 			for slot, s in a.load do server_slot:SendCommand(format("ATT %d L %d %s", id, slot, s)); end
 			for bone, t in a.bone do
-				server_slot:SendCommand(format("ATT %d X %s", id, bone));
 				for k, s in t do server_slot:SendCommand(format("ATT %d %s", id, s)); end
 			end
 			for slot, mode in a.draw do server_slot:SendCommand(format("ATT %d D %d %d", id, slot, mode)); end
+			if (a.gun) then server_slot:SendCommand(format("ATT %d G %d", id, a.gun)); end
 			if (e.classname == "AICrate") then
 				local p = e:GetPos();
 				server_slot:SendCommand(format("ATT %d P %.2f %.2f %.2f", id, p.x, p.y, p.z));
@@ -1369,6 +1410,7 @@ end
 COOP_DefaultOnClientDisconnect = GameRules.OnClientDisconnect; -- the single-player rules, loaded above
 function GameRules:OnClientDisconnect(server_slot)
 	if (COOP_SeqSent) then COOP_SeqSent[server_slot:GetId()] = nil; end -- a rejoin gets the sequences again (CoopSendSequences)
+	if (COOP_AttSent) then COOP_AttSent[server_slot:GetId()] = nil; end -- and what the AIs hold (CoopSendAttach)
 	-- turned away for its version (CoopSetVersion): it never played, its equipment from the last
 	-- game stays as it was (its fresh spawn's had replaced it, review 2026-11-19)
 	if (not COOP_VerRefused[server_slot:GetId()]) then

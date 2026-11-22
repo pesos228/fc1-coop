@@ -195,6 +195,9 @@ function ClientStuff:OnUpdate()
 		call(CoopWrapClientReloads, {}, "x", function(msg)
 			if (not COOP_ReloadErrorLogged) then COOP_ReloadErrorLogged = 1; System:LogAlways("coop: reload wrap error: "..tostring(msg)); end
 		end);
+		call(CoopClientGuns, {}, "x", function(msg)
+			if (not COOP_GunErrorLogged) then COOP_GunErrorLogged = 1; System:LogAlways("coop: AI gun error: "..tostring(msg)); end
+		end);
 	end
 end
 
@@ -1006,26 +1009,35 @@ end
 -- what an AI holds for its job, as the server loads and binds it (COOP gamerules CoopWrapAttach):
 -- "ATT <id> L <slot> <scale> <file>" LoadObject, "D <slot> <mode>" DrawObject, "A <slot> <multi>
 -- <zoffset> <bone>" AttachObjectToBone, "X <bone>" DetachObjectToBone (all on the bone),
--- "B <child id> <bone>" AttachToBone, "P <x> <y> <z>" a carried crate put down
+-- "B <child id> <bone>" AttachToBone, "P <x> <y> <z>" a carried crate put down, "G <1 in the
+-- hands, 0 on the back>" its gun. Bone names have spaces: the bone is the rest of the line.
+COOP_ClientGun = {}; -- [id] = 0 / 1, kept: our copy takes the gun in hand again when it selects one
 function CoopClientAttach(String, tk)
 	local e = System:GetEntity(tonumber(tk[2]) or 0);
 	local op = tk[3];
 	if (not (e and op)) then return; end
+	local rest = function(n) -- the line from token n on
+		local s = "";
+		for i = 1, n - 1 do s = s..%tk[i].." "; end
+		return strsub(%String, strlen(s) + 1);
+	end
 	if (op == "L" and tk[6]) then
-		local file = strsub(String, strlen("ATT "..tk[2].." L "..tk[4].." "..tk[5].." ") + 1);
-		e:LoadObject(file, tonumber(tk[4]) or 0, tonumber(tk[5]) or 0);
+		e:LoadObject(rest(6), tonumber(tk[4]) or 0, tonumber(tk[5]) or 0);
 	elseif (op == "D" and tk[5]) then
 		e:DrawObject(tonumber(tk[4]) or 0, tonumber(tk[5]) or 0);
 	elseif (op == "A" and tk[7]) then
-		e:AttachObjectToBone(tonumber(tk[4]) or 0, tk[7], tonumber(tk[5]) or 0, tonumber(tk[6]) or 0);
+		e:AttachObjectToBone(tonumber(tk[4]) or 0, rest(7), tonumber(tk[5]) or 0, tonumber(tk[6]) or 0);
 	elseif (op == "X" and tk[4]) then
-		e:DetachObjectToBone(tk[4]);
+		e:DetachObjectToBone(rest(4));
 	elseif (op == "B" and tk[5]) then
 		local child = System:GetEntity(tonumber(tk[4]) or 0);
-		if (child) then e:AttachToBone(child, tk[5]); end
+		if (child) then e:AttachToBone(child, rest(5)); end
 	elseif (op == "P" and tk[6]) then
 		e:SetPos({x = tonumber(tk[4]) or 0, y = tonumber(tk[5]) or 0, z = tonumber(tk[6]) or 0});
 		if (e.AwakePhysics) then e:AwakePhysics(1); end
+	elseif (op == "G" and tk[4] and e.cnt and e.cnt.HoldGun) then
+		COOP_ClientGun[e.id] = tonumber(tk[4]);
+		if (tk[4] == "1") then e.cnt:HoldGun(); else e.cnt:HolsterGun(); end
 	else
 		return;
 	end
@@ -1034,6 +1046,18 @@ end
 ClientStuff.ServerCommandTable["ATT"] = function(String, tk)
 	if (Game:IsServer()) then return; end
 	call(CoopClientAttach, {String, tk}, "x", function(msg) System:LogAlways("coop: ATT error: "..tostring(msg)); end);
+end
+-- once a second: the gun where the server has it (a weapon selected on our copy is taken in hand);
+-- a call that changes nothing does nothing
+function CoopClientGuns()
+	for id, v in COOP_ClientGun do
+		local e = System:GetEntity(id);
+		if (not (e and e.cnt and e.cnt.HoldGun)) then
+			COOP_ClientGun[id] = nil;
+		elseif (e.cnt.health and e.cnt.health > 0) then
+			if (v == 1) then e.cnt:HoldGun(); else e.cnt:HolsterGun(); end
+		end
+	end
 end
 -- the server broke the line off (COOP gamerules CoopWrapSay): "SAYSTOP <id>"
 ClientStuff.ServerCommandTable["SAYSTOP"] = function(String, tk)
