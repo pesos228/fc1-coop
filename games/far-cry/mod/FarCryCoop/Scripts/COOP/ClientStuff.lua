@@ -1219,10 +1219,12 @@ COOP_VOTE_RESULT_TIME = 4
 COOP_VOTE_X, COOP_VOTE_W, COOP_VOTE_H, COOP_VOTE_MID = 8, 236, 66, 250
 COOP_VOTE_Y = COOP_VOTE_MID - COOP_VOTE_H / 2
 -- the game's own sounds (owner, 2026-11-20): the motion tracker's beep when a vote starts, the menu
--- click for our yes or no and a failed vote, the menu "dong" when it passes.
+-- click for our yes or no and a failed vote, a short beep when it passes (the menu "dong" was a
+-- 2.2 s loud low gong among 0.15 s beeps and sounded out of place: owner's playtest 2026-11-20
+-- item 8; now the explosives' arming beep, 0.2 s).
 -- COOP_VoteSound is the last one played, for tests/votes.txt.
 COOP_VOTE_SOUNDS = {start = "Sounds/Items/MoTrackTarget.wav", cast = "Sounds/Menu/Click.wav",
-	passed = "Sounds/MENU/Dong.wav", failed = "Sounds/Menu/Click.wav"}
+	passed = "Sounds/Items/bombactivate.wav", failed = "Sounds/Menu/Click.wav"}
 COOP_VoteSnd = COOP_VoteSnd or {}
 function CoopVoteSound(what)
 	COOP_VoteSound = what;
