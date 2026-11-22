@@ -9,12 +9,19 @@ sleep 2s
 expect client1 tonumber(getglobal("cl_display_hud")) => 0
 lua client1 CoopSkipVote()
 expect-log server Skip.cutscene:.1/2 5s
-# shown as a subtitle: the HUD is hidden in a cutscene
-expect-log client1 subtitle.Skip.cutscene:.1/2 5s
+# who voted and the count, drawn over the cutscene (the HUD is hidden): a card with the voter and
+# the count on top (owner's playtest 2026-11-20 item 7, COOP ClientStuff SKIPWHO)
+expect-log client1 skip.vote.client1.1,.1/2 5s
+expect-log client1 skip.card.client1 5s
+expect client1 COOP_SkipCount.c => 1
 lua client1 CoopSkipVote()
 expect-log server Skip.cutscene:.0/2 5s
+expect-log client1 skip.vote.client1.0,.0/2 5s
 lua client1 CoopSkipVote()
 sleep 2s
+# voting again: the count, no second card
+expect client1 COOP_SkipCount.c => 1
+expect client1 COOP_SkipCardN => 1
 expect server tonumber(getglobal("cl_display_hud")) => 0
 lua server CoopSkipVote()
 expect-log server cutscene.skipped.by.2.of.2 5s
