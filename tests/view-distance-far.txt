@@ -1,0 +1,41 @@
+# View distance (Options > Video > Advanced > More Options) also reaches the ground's detail and
+# the least distance of every object (owner's playtest 2026-11-20, docs/specs/playtest-2026-11-20.md
+# items 21-23: a pistol on the ground drawn only within ~15 m on Very High, grass within ~5 m,
+# things appearing with a scope). MenuScreens/CoopView.lua: r_DetailDistance multiplied,
+# e_terrain_lod_ratio divided, e_obj_min_view_dist (percent - 100) / 2 m; a "Maximum" step, 500%.
+# Run from the repo root: tools/bin/harness.exe test tests/view-distance-far.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+sleep 20s
+lua client1 T_D, T_L = r_DetailDistance, e_terrain_lod_ratio
+lua client1 function T_F() return format("%g %g %g", floor(r_DetailDistance / T_D * 100 + 0.5), floor(T_L / e_terrain_lod_ratio * 100 + 0.5), e_obj_min_view_dist) end
+expect client1 T_F() => 100 100 0
+lua client1 CoopViewDistSet(200)
+expect client1 T_F() => 200 200 50
+sleep 2s
+expect client1 T_F() => 200 200 50
+# a texture quality chosen in the game's video options is the new base (it sets r_DetailDistance
+# 0/4/8/16: High's 8 equals Medium's 4 at 200%, and was taken for ours)
+lua client1 local U=UI.PageOptionsVideoAdv.user U:SetGlobal("r_DetailDistance", T_D * 2)
+sleep 2s
+expect client1 format("%g", r_DetailDistance / T_D) => 4
+lua client1 local U=UI.PageOptionsVideoAdv.user U:SetGlobal("r_DetailDistance", T_D)
+sleep 2s
+expect client1 format("%g", r_DetailDistance / T_D) => 2
+# the menu's new step
+lua client1 Game:SendMessage("Switch") UI:DeactivateAllScreens() GotoPage("CoopVideoMore")
+sleep 2s
+lua client1 local w=UI.PageCoopVideoMore.GUI.widget_ViewDist w:SelectIndex(5) w.OnChanged(w)
+expect client1 UI.PageCoopVideoMore.GUI.widget_ViewDist:GetSelection() => Maximum
+expect client1 COOP_ViewDist => 500
+expect client1 T_F() => 500 500 200
+expect client1 format("%g", e_obj_view_dist_ratio) => 275
+# back to Normal: the game's own values
+lua client1 local w=UI.PageCoopVideoMore.GUI.widget_ViewDist w:SelectIndex(1) w.OnChanged(w)
+expect client1 T_F() => 100 100 0
+lua client1 Game:SendMessage("Switch")
+# the host's game is its own
+expect server format("%g", e_obj_min_view_dist) => 0
+expect-no-events
+down
