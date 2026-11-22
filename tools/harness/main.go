@@ -21,7 +21,7 @@ import (
 
 const usage = `harness — FC1 co-op test harness
 
-  up [-mode sp|host] [-map training] [-mission Training] [-clients N] [-mod NAME] [-asi FILE] [-w 800 -h 600] [-start "cmd;cmd"]
+  up [-mode sp|host] [-map training] [-mission Training] [-clients N] [-mod NAME] [-asi FILE] [-w 800 -h 600] [-cfg FILE] [-start "cmd;cmd"]
                           start a run (server + clients) and wait until levels are loaded
   status                  instances, pids, heartbeat age, last events
   state [inst...]         agent state (level, players, AI, position)
@@ -117,6 +117,7 @@ func cmdUp(args []string) error {
 	w := fs.Int("w", 800, "window width")
 	h := fs.Int("h", 600, "window height")
 	sound := fs.Bool("sound", false, "keep the game's sound (muted by default: effects and music volume 0)")
+	cfg := fs.String("cfg", "", "a .cfg file of console variables added to every instance's start (e.g. tests/cfg/veryhigh.cfg: the game's Very High video settings)")
 	start := fs.String("start", "", "server start commands separated by ';' (default by mode)")
 	gameDir := fs.String("game", gameDir(), "Far Cry install dir (default: $FC1_GAME_DIR, .harness/game-dir.txt, Steam)")
 	pname := fs.String("pname", "", "every client plays under this p_name and is told apart by its COOP_PlayerKey")
@@ -138,6 +139,16 @@ func cmdUp(args []string) error {
 	root, err := repoRoot()
 	if err != nil {
 		return err
+	}
+	if *cfg != "" { // checked before anything goes into the game folder
+		a, err := filepath.Abs(*cfg)
+		if err == nil {
+			_, err = os.Stat(a)
+		}
+		if err != nil {
+			return fmt.Errorf("-cfg: %w", err)
+		}
+		*cfg = a
 	}
 	home := filepath.Join(root, ".harness")
 	if *mod != "" {
@@ -194,7 +205,7 @@ func cmdUp(args []string) error {
 		return fmt.Errorf("unknown mode %q", *mode)
 	}
 	run := &Run{Dir: runDir, GameDir: *gameDir, Agent: filepath.Join(root, "scripts", "harness", "agent.lua"),
-		Mode: *mode, Map: *mapName, Mod: *mod, Width: *w, Height: *h, Sound: *sound, PName: *pname, SteamLoop: *steamLoop, SteamDLL: steamCopied, Proxy: *proxy && *mod != "", Started: time.Now()}
+		Mode: *mode, Map: *mapName, Mod: *mod, Width: *w, Height: *h, Sound: *sound, Cfg: *cfg, PName: *pname, SteamLoop: *steamLoop, SteamDLL: steamCopied, Proxy: *proxy && *mod != "", Started: time.Now()}
 	if *asi != "" {
 		a, err := filepath.Abs(*asi)
 		if err != nil {

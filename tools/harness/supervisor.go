@@ -90,6 +90,13 @@ func (s *supervisor) backupConfigs() error {
 	if !s.run.Sound { // muted, not off: the sound system stays up, so the game runs as it does for players
 		override += "s_SFXVolume = \"0\"\r\ns_MusicVolume = \"0\"\r\n"
 	}
+	if s.run.Cfg != "" { // after ours: a test may set the window size or the log too
+		extra, err := os.ReadFile(s.run.Cfg)
+		if err != nil {
+			return fmt.Errorf("-cfg: %w", err)
+		}
+		override += strings.ReplaceAll(strings.ReplaceAll(string(extra), "\r\n", "\n"), "\n", "\r\n") + "\r\n"
+	}
 	return os.WriteFile(filepath.Join(s.run.GameDir, "SystemCfgOverride.cfg"), []byte(override), 0o644)
 }
 

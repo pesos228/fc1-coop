@@ -53,6 +53,7 @@ type Run struct {
 	Width     int         `json:"width"`
 	Height    int         `json:"height"`
 	Sound     bool        `json:"sound,omitempty"` // false: the games run muted (SystemCfgOverride.cfg)
+	Cfg       string      `json:"cfg,omitempty"`   // console variables added to SystemCfgOverride.cfg (-cfg)
 	PName     string      `json:"pname,omitempty"` // clients share this p_name; Instance.Key tells them apart
 	SteamLoop bool        `json:"steam_loop,omitempty"` // Mods\<mod>\steam_loop.txt written for the run
 	Proxy     bool        `json:"proxy,omitempty"` // -proxy: the ASI as Mods\<mod>\Bin32\CryGame.dll, not injected
