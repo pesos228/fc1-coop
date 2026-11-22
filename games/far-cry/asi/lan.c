@@ -117,3 +117,39 @@ static void lanPatch(void)
 	}
 	logf("lan: %d CryNetwork imports patched (LAN search on every interface)", n);
 }
+
+// "coop_addr" (console): this PC's IPv4 addresses for the host's Esc menu, the ones friends join by
+// IP with (owner's playtest 2026-11-20 item 2; MenuScreens/CoopInGame.lua CoopAddr_On). Link-local
+// 169.254 (an adapter without DHCP) left out. Runs on the main thread (hExec).
+static void lanAddrLine(char *out, int size)
+{
+	DWORD a[LAN_MAX], m[LAN_MAX];
+	int i, k, n, o = 0;
+	const char *t;
+	if (!pIpAddrTable) {
+		HANDLE ip = LoadLibraryA("iphlpapi.dll");
+		pIpAddrTable = ip ? (DWORD(__stdcall *)(void *, DWORD *, BOOL))GetProcAddress(ip, "GetIpAddrTable") : 0;
+	}
+	n = lanAddrs(a, m);
+	for (t = "#if CoopAddr_On then CoopAddr_On(\""; *t; t++)
+		out[o++] = *t;
+	for (i = 0; i < n && o < size - 64; i++) {
+		if ((a[i] & 0xffff) == 0xfea9) // 169.254
+			continue;
+		if (out[o - 1] != '"')
+			out[o++] = ' ';
+		for (k = 0; k < 4; k++) {
+			DWORD b = (a[i] >> (k * 8)) & 0xff;
+			if (k)
+				out[o++] = '.';
+			if (b >= 100)
+				out[o++] = (char)('0' + b / 100);
+			if (b >= 10)
+				out[o++] = (char)('0' + b / 10 % 10);
+			out[o++] = (char)('0' + b % 10);
+		}
+	}
+	for (t = "\") end"; *t; t++)
+		out[o++] = *t;
+	out[o] = 0;
+}

@@ -104,6 +104,7 @@ static void conPrint(void *con, const char *s) // IConsole::PrintLine
 // (coop_map <map>, coop_loadgame <save>, coop_connect <address>; MenuScreens/Coop.lua), and this
 // game must know it is a co-op one as when a join line says so (runJoin, g_coop).
 static void(__fastcall *oExec)(void *, void *, const char *, int, int);
+static void lanAddrLine(char *out, int size); // lan.c
 static void __fastcall hExec(void *con, void *edx, const char *cmd, int slash, int dev)
 {
 	const char *c = cmd;
@@ -126,6 +127,12 @@ static void __fastcall hExec(void *con, void *edx, const char *cmd, int slash, i
 				conPrint(con, "coop_voice: Steam is off (see the netlog)");
 			else
 				qPut(g_inQ, 8, &g_inHead, g_inTail, 0, v);
+			return;
+		}
+		if (starts(c, "coop_addr") && (!c[9] || c[9] == ' ')) { // lan.c
+			static char line[300];
+			lanAddrLine(line, sizeof line);
+			oExec(con, edx, line, 0, 1);
 			return;
 		}
 		if (starts(c, "coop_map ") || starts(c, "coop_loadgame ") || hasText(c, "CoopMap(") || hasText(c, "CoopLoad("))

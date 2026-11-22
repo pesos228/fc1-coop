@@ -83,6 +83,22 @@ function CoopMenuRows(GUI, host)
 		halign = UIALIGN_LEFT,
 		text = "Players",
 	};
+	-- the map being played (owner's playtest 2026-11-20, item 5) and, on the host, the address
+	-- friends join by IP with (item 2): CoopMenuInfo
+	GUI.MapName = {
+		skin = UI.skins.Label,
+		left = 470, top = 110, width = 300,
+		halign = UIALIGN_RIGHT,
+		text = "",
+	};
+	if (host) then
+		GUI.Address = {
+			skin = UI.skins.Label,
+			left = 200, top = 155 + COOP_MENU_ROWS * COOP_MENU_ROW_H, width = 580,
+			halign = UIALIGN_LEFT,
+			text = "",
+		};
+	end
 	GUI.PlayersBorder = {
 		skin = UI.skins.MenuBorder,
 		left = 200, top = 141,
@@ -104,6 +120,7 @@ function CoopMenuRows(GUI, host)
 	GUI.OnActivate = function(self)
 		self.fActivateTime = System:GetCurrAsyncTime();
 		COOP_MenuGUI, COOP_MenuFirst = self, 0; -- the top of the list again
+		COOP_Addr = nil; -- asked again: a VPN may have come up since
 		CoopMenuFill(self);
 	end;
 	GUI.OnUpdate = function(self)
@@ -176,8 +193,34 @@ function CoopMenuAvatar(e)
 	end
 end
 
+-- the ASI's answer to "coop_addr" (lan.c): this PC's IPv4 addresses, space-separated
+function CoopAddr_On(s) COOP_Addr = tostring(s or ""); end
+
+-- "Join by IP: 192.168.1.5:49001", or with several networks (a VPN, ZeroTier, Radmin VPN)
+-- "Join by IP: 192.168.1.5, 10.147.17.3, port 49001"; only the port without the ASI's answer
+function CoopMenuAddrText()
+	local port = tonumber(getglobal("sv_port")) or 49001;
+	if (not COOP_Addr) then
+		COOP_Addr = ""; -- one ask per opening: without the ASI the console says "unknown command" once
+		System:ExecuteCommand("coop_addr"); -- answers at once (CoopAddr_On)
+	end
+	local s = gsub(gsub(gsub(COOP_Addr, "[^%d%.]+", " "), "^ +", ""), " +$", "");
+	local list, gaps = gsub(s, " ", ", ");
+	local n = (s == "" and 0) or gaps + 1;
+	if (n == 0) then return "Join by IP: port "..port; end
+	if (n == 1) then return "Join by IP: "..list..":"..port; end
+	return "Join by IP: "..list..", port "..port;
+end
+
+function CoopMenuInfo(GUI)
+	local map = Game:GetLevelName();
+	GUI.MapName:SetText((map and map ~= "") and ("Map: "..CoopMapTitle(map)) or "");
+	if (GUI.Address) then GUI.Address:SetText(CoopMenuAddrText()); end
+end
+
 function CoopMenuFill(GUI)
 	GUI.fFillTime = System:GetCurrAsyncTime();
+	CoopMenuInfo(GUI);
 	local host = Game:IsServer();
 	local list = CoopMenuPlayers();
 	COOP_MenuAvatarSent = nil;
