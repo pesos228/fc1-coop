@@ -1,0 +1,22 @@
+# Carrier, listen host + 1 client: the AI gunner of a helicopter sits at the gunner's seat (the
+# door, helper "gunner") on the client too. Playtest 2026-11-20 item 20: at the end of Carrier the
+# client saw the gunner away from the helicopter and could not hit it.
+# AttackGunship_Pilot jumps into AttackGunship when activated (as the map's trigger does). On the
+# server it is bound and put at the helper (VC:UserEntered); a client's Gunship has no seat tables
+# (Gunship:InitServer makes them), so its VC:OnBind failed ('aTable' nil) and the gunner stayed at
+# the helicopter's origin, 3.7 m above the seat, standing on the roof.
+# Run from the repo root: tools/bin/harness.exe test tests/heli-gunner-seat.txt
+up -mode host -map carrier -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("carrier")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 150s
+lua server COOP_God=1
+lua server function SeatOff() local h=System:GetEntityByName("AttackGunship") local g=System:GetEntityByName("AttackGunship_Pilot") local p=h:GetHelperPos("gunner") local x,y,z=p.x,p.y,p.z local q=g:GetPos() return sqrt((q.x-x)*(q.x-x)+(q.y-y)*(q.y-y)+(q.z-z)*(q.z-z)) end
+lua client1 function SeatOff() local h=System:GetEntityByName("AttackGunship") local g=System:GetEntityByName("AttackGunship_Pilot") local p=h:GetHelperPos("gunner") local x,y,z=p.x,p.y,p.z local q=g:GetPos() return sqrt((q.x-x)*(q.x-x)+(q.y-y)*(q.y-y)+(q.z-z)*(q.z-z)) end
+lua server System:GetEntityByName("AttackGunship_Pilot"):Event_Activate({})
+sleep 20s
+expect server System:GetEntityByName("AttackGunship").gunnerT.entity:GetName() => AttackGunship_Pilot
+expect server (SeatOff() < 1) and 1 => 1
+expect client1 (SeatOff() < 1) and 1 => 1
+expect-log client1 anim.AttackGunship_Pilot.heli_gunner
+expect-no-events
+down
