@@ -37,6 +37,7 @@ function ClientStuff:OnInit()
 	if (Input) then Input:BindCommandToKey("#CoopSkipVote()", "spacebar", 1); end
 	CoopBindVoteKeys(); -- F3 / F4, or the keys of Options > Controls (MenuScreens/CoopVote.lua)
 	COOP_SeqPlayed = {}; -- a new map: its sequences (SEQ, SEQAT)
+	CoopHeliSeats();
 	if (not Game:IsServer()) then CoopMaterialFixes("C"); end -- the host sets them in GameRules:OnUpdate
 	CoopMonEvent("C", "map");
 end
@@ -371,6 +372,32 @@ function CoopWrapClientAIDriver()
 	VC.AIDriver = VC.COOP_AIDriver;
 end
 CoopWrapClientAIDriver();
+
+-- A Gunship's gunner seat (gunnerT) is made by Gunship:InitServer only. The server binds the AI
+-- that jumps in (VC:UserEntered) and the client gets the bind, but there VC:OnBind found no seat
+-- ("attempt to index local 'aTable'", vehiclecommon.lua:3414) and nothing seated it: the gunner
+-- stood at the helicopter's origin, 3.7 m above its seat at the door, on the roof (Carrier's
+-- AttackGunship, playtest 2026-11-20 item 20, tests/heli-gunner-seat.txt). With the seat
+-- VC:OnBind -> VC:AddUserT seats it as in any vehicle (CoopWrapClientSeat). Made when the map
+-- starts on the client: a wrapped Gunship.Client.OnBind is not called, the entity keeps the
+-- function it had when it was made. Only the gunner's: with passengersTT too the client's copy
+-- would also run the troopers' and the explosion's code of the map events (Event_Kill:
+-- VC.KillEveryone stops at the missing passengersTT, as before), and CargoChopper has no client
+-- OnUnBind to let its troopers go.
+function CoopHeliSeatTables(v)
+	if (v.gunnerT or v.passengersTT or not v.InitServer) then return; end
+	local reset, save = v.OnReset, v.EnableSave;
+	v.OnReset, v.EnableSave = function() end, function() end; -- InitServer's own calls
+	call(v.InitServer, {v}, "x", function(msg) System:LogAlways("coop: heli seats error: "..tostring(msg)); end);
+	v.OnReset, v.EnableSave = reset, save;
+	v.passengersTT = nil;
+end
+function CoopHeliSeats()
+	if (Game:IsServer()) then return; end
+	for i, e in System:GetEntities() do
+		if (e.classname == "Gunship") then CoopHeliSeatTables(e); end
+	end
+end
 
 -- Client-side hit detection: the shooter's own client decides what its bullets hit and tells
 -- the server ("CHIT", handled in COOP GameRules:OnClientCmd), so aiming does not depend on the
