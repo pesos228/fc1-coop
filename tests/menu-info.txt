@@ -15,6 +15,9 @@ expect server UI.PageCoopInGameHost.GUI.MapName:GetText() => Map: Training
 expect client1 UI.PageCoopInGame.GUI.MapName:GetText() => Map: Training
 expect server strfind(UI.PageCoopInGameHost.GUI.Address:GetText(), "^Join by IP: %d+%.%d+%.%d+%.%d+") and 1 or 0 => 1
 expect server strfind(UI.PageCoopInGameHost.GUI.Address:GetText(), "49001$") and 1 or 0 => 1
+# no Steam avatar in the harness: the name's first letter in its place (owner, 2026-11-22)
+expect server UI.PageCoopInGameHost.GUI.Initial1:GetText() => J
+expect server UI.PageCoopInGameHost.GUI.Initial2:GetText() => C
 # a joined player has no address line
 expect client1 tostring(UI.PageCoopInGame.GUI.Address) => nil
 lua server Game:HideMenu()
