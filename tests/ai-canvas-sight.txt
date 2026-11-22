@@ -1,0 +1,25 @@
+# A mercenary does not see a player through the canvas walls of the camp's shelters (owner's
+# playtest 2026-11-20, docs/specs/playtest-2026-11-20.md item 25: in the first camp of Training,
+# where the binoculars are, the AI saw through the walls of the buildings). Those walls are
+# mat_canvas, piercing_resistence 0 ("pierceable"), and the AI's sight went through them as through
+# glass. Bullets go through everything below 15 (SDK WeaponClass.cpp); leaves and the camp's camo
+# nets (mat_obstruct) have 2. The mod gives canvas 2 (COOP gamerules CoopMaterialFixes). Measured
+# 2026-11-22: canvas 0 the danger meter 100, canvas 2 0.
+# inhouse1 stands in a shelter at about 667 831. The player goes 12 m from its eyes in the direction
+# nearest its look where there is only canvas on the way (a surface's type is "canvas", hit twice: both faces).
+# Run from the repo root: tools/bin/harness.exe test tests/ai-canvas-sight.txt
+up -mode host -map training -clients 0 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=1;#CoopMap("training")
+wait server players>=1 -t 60s
+sleep 5s
+lua server CoopStopCutScenes() COOP_God=1 _localplayer:SetPos({x=482,y=927,z=30})
+sleep 3s
+lua server function T_Hits(ax,ay,az,tx,ty,tz) local s,n,sx,sy,sz="",0,ax,ay,az for k=1,6 do local h=System:RayWorldIntersection({x=sx,y=sy,z=sz},{x=tx,y=ty,z=tz},1,ent_static+ent_terrain,_localplayer.id) if not (h and h[1]) then break end local m=Game:GetMaterialBySurfaceID(h[1].surface) local q=h[1].pos local qx,qy,qz=q.x,q.y,q.z n=n+1 s=s..(m and m.type or "?").." " local L=sqrt((tx-qx)*(tx-qx)+(ty-qy)*(ty-qy)+(tz-qz)*(tz-qz)) if L<0.3 then break end sx,sy,sz=qx+(tx-qx)/L*0.05,qy+(ty-qy)/L*0.05,qz+(tz-qz)/L*0.05 end return s,n end
+lua server function T_Spot() local e=System:GetEntityByName("inhouse1") local p=e:GetPos() local ax,ay,az=p.x,p.y,p.z+1.6 local d=e:GetDirectionVector() local fa=atan2(d.x,-d.y) local best,bx,by for a=0,355,5 do local r=a*3.1415962/180 local tx,ty=ax+sin(r)*12,ay-cos(r)*12 local tz=System:GetTerrainElevation({x=tx,y=ty,z=0})+1.6 local s,n=T_Hits(ax,ay,az,tx,ty,tz) if n>0 and gsub(s,"canvas ","")=="" then local da=abs(mod(r-fa+3*3.1415962,2*3.1415962)-3.1415962) if not best or da<best then best,bx,by=da,tx,ty end end end T_X,T_Y=bx,by System:LogAlways(format("T spot %s %s off the look %s", tostring(bx), tostring(by), tostring(best and floor(best*180/3.1415962)))) return bx and 1 or 0 end
+expect server T_Spot() => 1
+lua server _localplayer:SetPos({x=T_X,y=T_Y,z=System:GetTerrainElevation({x=T_X,y=T_Y,z=0})+0.1})
+sleep 12s
+lua server System:LogAlways(format("T perception behind the canvas %.0f", Hud.curr_stealth or -1))
+expect-log server materials.fixed 1s
+expect server Materials["mat_canvas"].gameplay_physic.piercing_resistence => 2
+expect server (Hud.curr_stealth or 0) < 20 and 1 or 0 => 1
+down
