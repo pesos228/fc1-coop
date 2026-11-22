@@ -10,7 +10,7 @@ progress: progress hurt-fx checkpoint-client new-game-loadout respawn-hint playe
 sync: join-and-progress sleepers-seen sleepers-pos rest-resend heli-standing heli-flight drops-river late-sequence boat-sync boat-drift boat-parked
 sequences: sequence-once late-sequence level-change-sequence skip-key skip-vote
 lobby: votes ingame-menu menu-after-map-change wait-players announce name-host skip-vote skip-key player-info cooler-start version-check
-ai: sleepers-binoculars merc-lines merc-cries cooler-start sleepers-seen sleepers-pos join-and-progress vehicle-crews player-info danger-meter step-sounds ai-job-pose ai-water-reload
+ai: sleepers-binoculars merc-lines merc-line-stop merc-cries cooler-start sleepers-seen sleepers-pos join-and-progress vehicle-crews player-info danger-meter step-sounds ai-job-pose ai-water-reload
 chapter1: chapter1
 chapter2: chapter2
 steam: steam-loop voice-relay proxy-install menu-create menu-lobby menu-lobby-private menu-name menu-find
