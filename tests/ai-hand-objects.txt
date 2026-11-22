@@ -1,0 +1,36 @@
+# What a mercenary holds in his hands for an idle job, and where his gun is, on a joined player's
+# game too (owner's playtest 2026-11-20, docs/specs/playtest-2026-11-20.md item 11; review of the
+# first fix, tests/ai-job-objects.txt). Idle_Smoke binds the cigarette to "Bip01 L Hand" (Idle_Any
+# AttachNow: LoadObject + AttachObjectToBone): bone names have spaces, the first fix sent only the
+# ones without (weapon_bone). The gun: BasicAI:InitAIRelaxed puts it on the back (cnt:HolsterGun)
+# unless bGunReady, combat takes it in hand (cnt:HoldGun); neither reached the clients, whose
+# copies had it in hand (the owner saw a carrier with his gun in hand). The server now sends both
+# (ATT ... A / G, COOP gamerules CoopWrapAttach).
+# The AI system is frozen (ai_noupdate 1) so patrol_c does not fight the client (tests/ai-job-pose.txt).
+# Run from the repo root: tools/bin/harness.exe test tests/ai-hand-objects.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+# past the map intro
+sleep 30s
+lua server COOP_God=1
+# no gun call yet: the client leaves its copy's gun where it is (in hand, as on the server: the
+# HolsterGun at spawn comes before a weapon is selected and does nothing; a first version sent "on
+# the back" for 1stguy, Job_Observe with bGunReady 0, and the client put it away, 2026-11-22 shots)
+expect client1 tostring(COOP_ClientGun[System:GetEntityByName("1stguy").id]) => nil
+cmd server ai_noupdate 1
+lua server local p=System:GetEntityByName("patrol_c"):GetPos() local x,y,z=p.x,p.y,p.z _localplayer:SetPos({x=x+6,y=y,z=z+0.5}) _localplayer:SetAngles({x=0,y=0,z=90}) CoopMovePlayer(Harness:RemotePlayer(),{x=x+6,y=y+2,z=z+0.5},{x=0,y=0,z=90})
+sleep 2s
+lua server local e=System:GetEntityByName("patrol_c") AIBehaviour.Idle_Smoke.ANCHOR_REACHED(AIBehaviour.Idle_Smoke, e)
+expect-log client1 att.patrol_c.L.1 10s
+expect-log client1 att.patrol_c.A.1 10s
+# patrol_c's pistol put away and taken in hand again
+lua server System:GetEntityByName("patrol_c").cnt:HolsterGun()
+sleep 2s
+expect client1 COOP_ClientGun[System:GetEntityByName("patrol_c").id] => 0
+lua server System:GetEntityByName("patrol_c").cnt:HoldGun()
+sleep 2s
+expect client1 COOP_ClientGun[System:GetEntityByName("patrol_c").id] => 1
+cmd server ai_noupdate 0
+expect-no-events
+down
