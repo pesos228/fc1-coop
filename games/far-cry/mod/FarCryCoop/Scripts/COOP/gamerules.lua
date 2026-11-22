@@ -4,6 +4,7 @@ Script:LoadScript("scripts/Default/gamerules.lua");
 Script:LoadScript("scripts/COOP/Monitor.lua");
 Script:LoadScript("scripts/COOP/LevelEnd.lua");
 Script:LoadScript("scripts/COOP/Version.lua");
+Script:LoadScript("scripts/COOP/Materials.lua");
 CoopMonEvent("S", "map "..tostring(COOP_Map)); -- this file runs on every map load
 
 -- In a multiplayer game BasicWeapon.Server:OnFire counts the shot of a player for the deathmatch
@@ -1806,6 +1807,8 @@ function CoopMapIntro()
 	g_MapChanged = nil;
 end
 
+COOP_MaterialsFixed = nil -- this file runs on every map load (Materials.lua)
+
 function GameRules:OnUpdate(DeltaTime)
 	if COOP_PendingMap then -- next level asked for by a mission end (CoopStartLevel)
 		local map = COOP_PendingMap
@@ -1817,6 +1820,7 @@ function GameRules:OnUpdate(DeltaTime)
 		return
 	end
 	CoopRun("level end", CoopExitTick)
+	if (not COOP_MaterialsFixed) then CoopRun("materials", function() COOP_MaterialsFixed = CoopMaterialFixes("S") > 0; end); end
 	CoopRun("votes", CoopVoteCheck) -- the time runs out, a player leaves
 	if (not COOP_PListTick or _time > COOP_PListTick + 1 or _time < COOP_PListTick) then
 		COOP_PListTick = _time;
