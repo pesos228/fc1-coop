@@ -17,7 +17,13 @@
 -- (the game runs on under it in a network game, UISystem.lua puts the scale to 1 for the cursor)
 -- and out of a game the scale is 1.
 
-COOP_FOV_MIN, COOP_FOV_MAX = 60, 120
+-- The angle is the game's own measure (SDK Cry_Camera.h CCamera::Update): the vertical angle is
+-- the angle times height / width, so it is the horizontal one only for a square picture; on a wide
+-- screen the same angle shows less to the sides (21:9: 90 shows 78 degrees across, 120 shows 97).
+-- The camera takes less than 180 of it: 180 and more leave the last angle (2026-11-22, harness
+-- screenshots at 1680x720). Up to 175 (owner's playtest 2026-11-20 item 26 asked for up to 240):
+-- 121 degrees across on 21:9, 128 on 16:9, 142 on 4:3.
+COOP_FOV_MIN, COOP_FOV_MAX = 60, 175
 COOP_FOV_GAME = 90 * 3.1415962 / 180 -- ZoomView.NoZoom, with the game's own digits
 function CoopFovClamp(d)
 	d = floor(tonumber(d) or 90);
@@ -117,8 +123,20 @@ function CoopViewSave()
 	closefile(f);
 end
 
+-- the screen's height / width (r_Width, r_Height: the window or the full screen)
+function CoopFovAspect()
+	local w, h = tonumber(getglobal("r_Width")), tonumber(getglobal("r_Height"));
+	if (not w or not h or w <= 0 or h <= 0) then return 0.75; end
+	return h / w;
+end
 function CoopFovRad()
 	return CoopFovClamp(COOP_Fov) * 3.1415962 / 180;
+end
+-- what the player sees across, in degrees (for the menu)
+function CoopFovAcross()
+	local r = CoopFovAspect();
+	local half = CoopFovRad() * r * 0.5; -- the vertical half angle, radians
+	return floor(2 * atan(tan(half) / r) * 180 / 3.1415962 + 0.5); -- the game's tan and atan: radians
 end
 
 -- the angle a script asked for -> the one to set
@@ -224,10 +242,13 @@ UI.PageCoopVideoMore =
 				local v = tonumber(Sender:GetValue()) or 0;
 				CoopFovSet(COOP_FOV_MIN + floor(v * (COOP_FOV_MAX - COOP_FOV_MIN) + 0.5));
 				UI.PageCoopVideoMore.GUI.widget_FovValue:SetText(tostring(COOP_Fov));
+				UI.PageCoopVideoMore.GUI.widget_FovAcross:SetText(format("(%d across)", CoopFovAcross()));
 				CoopViewSave();
 			end,
 		},
 		widget_FovValue = { skin = UI.skins.Label, left = 495, top = 175, width = 40, halign = UIALIGN_LEFT, text = "90", },
+		-- the angle across this screen (the game's angle is not that on a wide screen: CoopFovAcross)
+		widget_FovAcross = { skin = UI.skins.Label, left = 540, top = 175, width = 140, halign = UIALIGN_LEFT, text = "", },
 		widget_ViewDist_Text = { skin = UI.skins.Label, left = 200, top = 225, width = 160, text = "View Distance", },
 		widget_ViewDist =
 		{
@@ -300,6 +321,7 @@ function CoopViewMenuShow()
 	local G = UI.PageCoopVideoMore.GUI;
 	G.widget_Fov:SetValue((COOP_Fov - COOP_FOV_MIN) / (COOP_FOV_MAX - COOP_FOV_MIN));
 	G.widget_FovValue:SetText(tostring(COOP_Fov));
+	G.widget_FovAcross:SetText(format("(%d across)", CoopFovAcross()));
 	G.widget_ViewDist:Clear();
 	local sel, best = 1, nil;
 	for i, s in COOP_VIEW_STEPS do
