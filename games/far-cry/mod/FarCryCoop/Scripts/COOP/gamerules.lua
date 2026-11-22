@@ -131,6 +131,19 @@ function CoopWrapSay(e)
 		end
 		return %say(self, phrase, conv);
 	end
+	-- a line broken off (AI_Conversation:Stop, Idle_Talk:OnJobExit, BasicAI:StopConversation) is
+	-- broken off on the clients too (SAYSTOP, COOP ClientStuff); a dead AI's client copy stops its
+	-- own (BasicAI Client Dead state)
+	local stop = e.StopDialog;
+	if (stop) then
+		e.StopDialog = function(self)
+			if (Server and self.cnt and self.cnt.health and self.cnt.health > 0) then
+				Server:BroadcastCommand("SAYSTOP "..self.id);
+				CoopMonEvent("S", "saystop "..self:GetName());
+			end
+			return %stop(self);
+		end
+	end
 end
 function CoopUpdateKeys()
 	local keep, k = {}, 0;

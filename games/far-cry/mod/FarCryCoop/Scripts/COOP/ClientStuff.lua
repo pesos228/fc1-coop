@@ -1003,6 +1003,14 @@ ClientStuff.ServerCommandTable["SAY"] = function(String, tk)
 	-- SayDialog gives nothing back when it could not play (no lips, no such file)
 	CoopMonEvent("C", (r and "say " or "say failed ")..e:GetName().." "..file);
 end
+-- the server broke the line off (COOP gamerules CoopWrapSay): "SAYSTOP <id>"
+ClientStuff.ServerCommandTable["SAYSTOP"] = function(String, tk)
+	if (Game:IsServer()) then return; end
+	local e = System:GetEntity(tonumber(tk[2]) or 0);
+	if (not (e and e.StopDialog)) then return; end
+	call(e.StopDialog, {e}, "x", function(msg) System:LogAlways("coop: SAYSTOP error: "..tostring(msg)); end);
+	CoopMonEvent("C", "saystop "..e:GetName());
+end
 
 -- sequences forwarded by the server (see COOP gamerules); names may contain spaces ("HIDE ALL").
 -- Cutscenes play here too: only a dedicated server turns them off (it has no input or sound,
