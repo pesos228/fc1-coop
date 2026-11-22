@@ -28,6 +28,18 @@ function CoopMenuRows(GUI, host)
 			color = "0 0 0 64",
 			OnKeyPressed = CoopMenuWheel,
 		};
+		-- without a Steam avatar (none yet, no Steam): the name's first letter on a dim green square,
+		-- as the skip vote cards (COOP ClientStuff CoopDrawSkipVotes)
+		GUI["Initial"..i] = {
+			skin = UI.skins.Label,
+			left = 210, top = top, width = 32, height = 32,
+			halign = UIALIGN_CENTER, valign = UIALIGN_MIDDLE,
+			leftspacing = 0, -- the Label skin has 6: off the centre
+			fontcolor = "190 204 178 255",
+			zorder = 10,
+			text = "",
+			OnKeyPressed = CoopMenuWheel,
+		};
 		GUI["Name"..i] = {
 			skin = UI.skins.Label,
 			left = 250, top = top + 2, width = 300,
@@ -92,10 +104,12 @@ function CoopMenuRows(GUI, host)
 		text = "",
 	};
 	if (host) then
+		-- between the list's frame (to y 439) and the panel's lower strip (BackScreen
+		-- BackStaticBottom, y 458-466): a Label is 28 high, and it sat on the strip (owner, 2026-11-22)
 		GUI.Address = {
 			skin = UI.skins.Label,
-			left = 200, top = 155 + COOP_MENU_ROWS * COOP_MENU_ROW_H, width = 580,
-			halign = UIALIGN_LEFT,
+			left = 202, top = 440, width = 570, height = 18,
+			halign = UIALIGN_LEFT, valign = UIALIGN_MIDDLE,
 			text = "",
 		};
 	end
@@ -242,14 +256,20 @@ function CoopMenuFill(GUI)
 		if (e) then
 			COOP_MenuRowIds[i] = e.id;
 			local tex = CoopMenuAvatar(e);
-			if (tex) then avatar:SetColor("255 255 255 255"); avatar:SetTexture(tex);
-			else avatar:SetColor("0 0 0 64"); avatar:SetTexture(nil); end
+			if (tex) then
+				avatar:SetColor("255 255 255 255"); avatar:SetTexture(tex);
+				GUI["Initial"..i]:SetText("");
+			else
+				avatar:SetColor("51 77 64 204"); avatar:SetTexture(nil);
+				GUI["Initial"..i]:SetText(strupper(strsub(CoopMenuName(e), 1, 1)));
+			end
 			UI:ShowWidget(avatar);
 			name:SetText(CoopMenuName(e));
 			GUI["Host"..i]:SetText((COOP_PList[e.id] and COOP_PList[e.id].host) and "Host" or "");
 			GUI["Health"..i]:SetText(CoopMenuHealth(e));
 		else
 			UI:HideWidget(avatar);
+			GUI["Initial"..i]:SetText("");
 			name:SetText("");
 			GUI["Host"..i]:SetText("");
 			GUI["Health"..i]:SetText("");
