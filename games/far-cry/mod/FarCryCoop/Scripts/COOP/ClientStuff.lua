@@ -101,8 +101,11 @@ function CoopReportSeen()
 	local cx, cy, cz = c.x, c.y, c.z;
 	c = {x = cx, y = cy, z = cz};
 	local d = P:GetDirectionVector();
-	local seecos, fov = COOP_SEE_COS, Game:GetCameraFov(); -- radians; cos takes radians here
+	local seecos, fov, seedist = COOP_SEE_COS, Game:GetCameraFov(), COOP_SEE_DIST; -- radians; cos takes radians here
 	if (fov and fov > 0.5 and fov < 3) then seecos = cos(fov * 0.5); end
+	-- zoomed in (binoculars, a scope: ZoomView narrows the fov, 2x is pi/4) the player sees as far
+	-- again as the zoom (tests/sleepers-binoculars.txt)
+	if (fov and fov > 0.02 and fov < 1.5) then seedist = COOP_SEE_DIST * 1.5708 / fov; end
 	local dx, dy = d.x, d.y;
 	local dl = sqrt(dx * dx + dy * dy);
 	if (dl < 0.01) then return; end
@@ -113,7 +116,7 @@ function CoopReportSeen()
 			local p = e:GetPos();
 			local x, y, z = p.x - cx, p.y - cy, p.z - cz;
 			local l = sqrt(x * x + y * y);
-			if (l < COOP_SEE_DIST and (x * dx + y * dy) >= seecos * l * dl
+			if (l < seedist and (x * dx + y * dy) >= seecos * l * dl
 				and (System:RayTraceCheck(c, {x = p.x, y = p.y, z = p.z + 1}, P.id, e.id)
 					or System:RayTraceCheck(c, {x = p.x, y = p.y, z = p.z + 1.6}, P.id, e.id))) then
 				COOP_SeenSent[e.id] = 1;
