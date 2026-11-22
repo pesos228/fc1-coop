@@ -84,18 +84,22 @@ sleep 1s
 expect client1 T_Deg() => 110
 
 # the advanced video options lead to the page ("More Options"), which shows the angle as it is
-# now; the slider sets it (60..120)
+# now; the slider sets it (60..175)
 lua client1 Game:SendMessage("Switch") UI:DeactivateAllScreens() GotoPage("VideoAdvOptions")
 sleep 2s
 expect client1 UI.PageOptionsVideoAdv.GUI.coop_more:GetText() => More Options
 lua client1 UI.PageOptionsVideoAdv.GUI.coop_more.OnCommand(UI.PageOptionsVideoAdv.GUI.coop_more)
 sleep 2s
 expect client1 UI.PageCoopVideoMore.GUI.widget_FovValue:GetText() => 110
-expect client1 floor(UI.PageCoopVideoMore.GUI.widget_Fov:GetValue() * 60 + 0.5) => 50
+expect client1 floor(UI.PageCoopVideoMore.GUI.widget_Fov:GetValue() * 115 + 0.5) => 50
+expect client1 UI.PageCoopVideoMore.GUI.widget_FovAcross:GetText() => (99 across)
 lua client1 local w=UI.PageCoopVideoMore.GUI.widget_Fov w:SetValue(1) w.OnChanged(w)
-expect client1 COOP_Fov => 120
-expect client1 UI.PageCoopVideoMore.GUI.widget_FovValue:GetText() => 120
-lua client1 local w=UI.PageCoopVideoMore.GUI.widget_Fov w:SetValue(50/60) w.OnChanged(w)
+# up to 175 (owner's playtest 2026-11-20 item 26; the camera takes less than 180): 142 degrees
+# across on this 4:3 window
+expect client1 COOP_Fov => 175
+expect client1 UI.PageCoopVideoMore.GUI.widget_FovValue:GetText() => 175
+expect client1 UI.PageCoopVideoMore.GUI.widget_FovAcross:GetText() => (142 across)
+lua client1 local w=UI.PageCoopVideoMore.GUI.widget_Fov w:SetValue(50/115) w.OnChanged(w)
 expect client1 COOP_Fov => 110
 lua client1 Game:SendMessage("Switch")
 sleep 2s
