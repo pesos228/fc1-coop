@@ -1990,6 +1990,21 @@ end
 -- Server-side bullets of remote players would double the client-reported damage: drop them.
 -- The host of a listen server (its _localplayer) keeps server-side hits.
 if (not COOP_OldOnDamage) then COOP_OldOnDamage = GameRules.OnDamage; end -- once: this file reloads on coop_restart
+-- A joined player's screen effects of being hurt (red flash, drowning blue, blast, shake, which
+-- way it came from) and its pain cry are BasicPlayer:Client_OnDamage on its own game, but the
+-- damage is done here: its game never ran it (tests/hurt-fx.txt). Sent to that player only, with
+-- what Client_OnDamage reads ("HURT <damage> <kinds> <dir x y z> <shooter id> <ipart>", COOP
+-- ClientStuff). Not a fall or a blast: the player's own game takes those itself (a blast: every
+-- client replays the server's explosion and its damage, tests/hurt-fx.txt).
+function CoopSendHurt(P, hit, damage)
+	if (hit.falling or hit.explosion or not Server) then return; end
+	local slot = Server:GetServerSlotByEntityId(P.id);
+	if (not slot) then return; end
+	local k = (hit.explosion and "e" or "")..(hit.drowning and "d" or "")..(hit.fire and "f" or "")..(hit.melee and "m" or "");
+	local d = hit.dir or {x = 0, y = 0, z = 0};
+	local s = type(hit.shooter) == "table" and hit.shooter.id or 0;
+	slot:SendCommand(format("HURT %.1f %s %.2f %.2f %.2f %d %d", hit.damage or damage, k ~= "" and k or "-", d.x or 0, d.y or 0, d.z or 0, s, hit.ipart or -1));
+end
 function GameRules:OnDamage(hit)
 	local s, t = hit.shooter, hit.target;
 	if (CoopExitHeld(t) or CoopExitHeld(s)) then return end -- waiting at the exit (COOP LevelEnd)
@@ -1998,8 +2013,14 @@ function GameRules:OnDamage(hit)
 	if (t and t.ai and not t.COOP_Awake and t.Enemy_Hidden ~= 1) then
 		call(CoopWake, {t}, "x", CoopWakeError); -- a sleeper that gets shot wakes up
 	end
+	local hp0 = t and t.type == "Player" and not t.ai and t ~= _localplayer and t.cnt and t.cnt.health and (t.cnt.health + (t.cnt.armor or 0));
 	local r = COOP_OldOnDamage(self, hit);
 	if (t and CoopSyncsHP(t)) then COOP_HPDirty[t.id] = t; end -- the clients get the new health this frame (CoopSyncAIHealth)
+	-- health or armor taken (armor alone: single player flashes too); not the killing blow (no
+	-- effects on the way to Dead in single player either)
+	if (hp0 and t.cnt.health > 0 and t.cnt.health + (t.cnt.armor or 0) < hp0) then
+		call(CoopSendHurt, {t, hit, hp0 - t.cnt.health - (t.cnt.armor or 0)}, "x", function(msg) System:LogAlways("coop: HURT error: "..tostring(msg)); end);
+	end
 	-- the AI's pain cry on the clients (COOP ClientStuff PAIN): a hit runs its client OnDamage only
 	-- on the machine that fired, so not to that one; at most one a third of a second (automatic
 	-- fire); no cry from a blast it is sheltered from (as BasicPlayer:Client_OnDamage)

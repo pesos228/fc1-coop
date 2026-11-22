@@ -1,0 +1,38 @@
+# A joined player sees the screen effects of being hurt (owner's playtest 2026-11-20,
+# docs/specs/playtest-2026-11-20.md item 14: no red flash when hit, nothing when drowning). The
+# effects, shake and pain cry are BasicPlayer:Client_OnDamage for _localplayer (Hud:OnMiscDamage,
+# Hud:SetScreenDamageColor), and the damage to a joined player is done on the server only: its game
+# never ran it (2026-11-21 harness: the server took the client from 255 to 235, the client's
+# Hud:OnMiscDamage was not called once). The server now tells it (HURT, COOP gamerules).
+# Counted on the client: Hud:OnMiscDamage calls.
+# Run from the repo root: tools/bin/harness.exe test tests/hurt-fx.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+# past the map intro
+sleep 30s
+lua client1 T_Fx=0 local o=Hud.OnMiscDamage Hud.OnMiscDamage=function(self,d) T_Fx=T_Fx+1 return %o(self,d) end
+# a bullet from the host
+lua server COOP_God=0 local t=Harness:RemotePlayer() local p=t:GetPos() t:Damage({shooter=_localplayer,target=t,weapon=_localplayer.cnt.weapon,damage=10,ipart=-1,damage_type="normal",landed=1,target_material=Materials["mat_flesh"],pos={x=p.x,y=p.y,z=p.z+1},dir={x=1,y=0,z=0},normal={x=-1,y=0,z=0},impact_force_mul=0,impact_force_mul_final=0,impact_force_mul_final_torso=0})
+sleep 3s
+expect client1 T_Fx => 1
+# drowning (BasicPlayer:IsDrowning's hit, done by the server)
+lua server local t=Harness:RemotePlayer() local p=t:GetPos() t:Damage({shooter=t,target=t,damage=10,ipart=-1,drowning=1,landed=1,damage_type="normal",pos={x=p.x,y=p.y,z=p.z},dir={x=0,y=0,z=1},normal={x=0,y=0,z=1},impact_force_mul=0,impact_force_mul_final=0,impact_force_mul_final_torso=0})
+sleep 3s
+expect client1 T_Fx => 2
+expect client1 _localplayer.cnt.health => 235
+# with armor that takes the whole hit, health stays: single player still flashes and shakes
+lua server local t=Harness:RemotePlayer() t.cnt.armor=100
+sleep 2s
+lua server local t=Harness:RemotePlayer() local p=t:GetPos() t:Damage({shooter=_localplayer,target=t,weapon=_localplayer.cnt.weapon,damage=10,ipart=-1,damage_type="normal",landed=1,target_material=Materials["mat_flesh"],pos={x=p.x,y=p.y,z=p.z+1},dir={x=1,y=0,z=0},normal={x=-1,y=0,z=0},impact_force_mul=0,impact_force_mul_final=0,impact_force_mul_final_torso=0})
+sleep 3s
+lua client1 System:LogAlways("T fx after armor "..T_Fx.." hp ".._localplayer.cnt.health.." armor ".._localplayer.cnt.armor)
+expect client1 T_Fx => 3
+# a blast by the client: one flash, not two (clients replay the server's explosions themselves)
+lua server local t=Harness:RemotePlayer() local p=t:GetPos() Game:CreateExplosion({pos={x=p.x+4,y=p.y,z=p.z},damage=30,rmin=0.8,rmax=8.5,radius=8.5,DeafnessRadius=0,DeafnessTime=0,impulsive_pressure=0,shooter=_localplayer,explosion=1,rmin_occlusion=0.2,occlusion_res=32,inflate=2})
+sleep 3s
+lua client1 System:LogAlways("T fx after blast "..T_Fx.." hp ".._localplayer.cnt.health.." armor ".._localplayer.cnt.armor)
+expect client1 T_Fx => 4
+lua server COOP_God=1
+expect-no-events
+down

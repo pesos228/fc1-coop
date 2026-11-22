@@ -239,6 +239,20 @@ function CoopClientSoundTables(e)
 	e.jumpsounds, e.landsounds, e.footstepsounds = t.jumpsounds, t.landsounds, t.footstepsounds;
 	if (e.footstepsounds and not e.footsteparray) then e.footsteparray, e.footstepcount = {0, 0, 0}, 1; end
 end
+-- we were hurt on the server (COOP gamerules CoopSendHurt): the screen effects, shake and pain cry
+ClientStuff.ServerCommandTable["HURT"] = function(String, tk)
+	local P = _localplayer;
+	if (Game:IsServer() or not (P and P.cnt) or not tk[8]) then return; end
+	local k = tk[3] or "-";
+	local shooter = System:GetEntity(tonumber(tk[7]) or 0);
+	local hit = {damage = tonumber(tk[2]) or 0, dir = {x = tonumber(tk[4]) or 0, y = tonumber(tk[5]) or 0, z = tonumber(tk[6]) or 0},
+		shooter = shooter or P, target = P, ipart = tonumber(tk[8]) or -1, impact_force_mul_final = 0, impact_force_mul_final_torso = 0};
+	if (strfind(k, "e", 1, 1)) then hit.explosion = 1; end
+	if (strfind(k, "d", 1, 1)) then hit.drowning = 1; end
+	if (strfind(k, "f", 1, 1)) then hit.fire = 1; end
+	if (strfind(k, "m", 1, 1)) then hit.melee = 1; end
+	call(BasicPlayer.Client_OnDamage, {P, hit}, "x", function(msg) System:LogAlways("coop: HURT error: "..tostring(msg)); end);
+end
 -- a hit on an AI by somebody else: the client's copy gets no OnDamage, so the server says it (COOP
 -- gamerules GameRules:OnDamage); the client's own hits already cry (same guard: not twice at once)
 ClientStuff.ServerCommandTable["PAIN"] = function(String, tk)
