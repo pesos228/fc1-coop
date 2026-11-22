@@ -111,6 +111,115 @@ function CoopWrapAnim(e)
 		CoopAnimStarted(self, anim, a or 4); -- BasicAI:InsertAnimationPipe: layer 4 unless given
 		return %pipe(self, anim, a, b, c, d);
 	end
+	CoopWrapAttach(e);
+end
+-- What an AI holds for its job is loaded and bound to its bones by the behaviours, which run on
+-- the server only: Idle_Any (LoadObject + AttachObjectToBone: the fishing rod of Idle_Fish, ...),
+-- Job_CarryBox (AttachToBone of an AICrate, the crate drawn off, SetPos where it is put down).
+-- The clients' copies played the job's animations (ANIM) with the gun in hand, the crates never
+-- moved (owner's playtest 2026-11-20, item 11). The server sends each call ("ATT <id> <op> ...",
+-- COOP ClientStuff) and keeps what is held now for a player who joins later (CoopSendAttach).
+COOP_Att = {}; -- [id] = {load = {[slot] = "scale file"}, draw = {[slot] = mode}, bone = {[bone] = {[slot or "e"..child] = args}}}; this file runs on every map load
+function CoopAttOf(id)
+	if (not COOP_Att[id]) then COOP_Att[id] = {load = {}, draw = {}, bone = {}}; end
+	return COOP_Att[id];
+end
+function CoopAttSend(id, s)
+	if (Server) then Server:BroadcastCommand("ATT "..id.." "..s); end
+end
+-- calls f(self, <the caller's arguments>) with exactly as many: the engine's functions read a
+-- nil passed on as an argument (SetPos(p, nil, nil) did not move the crate)
+function CoopPassOn(f, self, arg)
+	local t = {self};
+	for i = 1, arg.n do t[i + 1] = arg[i]; end
+	t.n = arg.n + 1;
+	return call(f, t);
+end
+function CoopWrapAttachDraw(e, carried)
+	-- the AI's own slots, and a crate carried by it: drawn off while carried, put down with SetPos
+	if (e.COOP_AttDrawWrapped) then return; end
+	e.COOP_AttDrawWrapped = 1;
+	local draw, setpos = e.DrawObject, e.SetPos;
+	e.DrawObject = function(self, ...)
+		local slot, mode = arg[1], arg[2];
+		if (type(slot) == "number" and type(mode) == "number") then
+			CoopAttOf(self.id).draw[slot] = mode;
+			CoopAttSend(self.id, format("D %d %d", slot, mode));
+		end
+		return CoopPassOn(%draw, self, arg);
+	end
+	if (not carried) then return; end -- an AI's own place comes with the entity
+	e.SetPos = function(self, ...)
+		local p = arg[1];
+		local x, y, z = type(p) == "table" and p.x, type(p) == "table" and p.y, type(p) == "table" and p.z;
+		local r = CoopPassOn(%setpos, self, arg);
+		if (x and y and z) then CoopAttSend(self.id, format("P %.2f %.2f %.2f", x, y, z)); end
+		return r;
+	end
+end
+function CoopWrapAttach(e)
+	local load, att, det, bind = e.LoadObject, e.AttachObjectToBone, e.DetachObjectToBone, e.AttachToBone;
+	if (not (load and att and det and bind)) then return; end
+	CoopWrapAttachDraw(e);
+	e.LoadObject = function(self, ...)
+		local file, slot, scale = arg[1], arg[2], arg[3];
+		if (type(file) == "string" and type(slot) == "number" and not strfind(file, "[%c]")) then
+			local s = format("%d %s", tonumber(scale) or 0, file);
+			CoopAttOf(self.id).load[slot] = s;
+			CoopAttSend(self.id, format("L %d %s", slot, s));
+		end
+		return CoopPassOn(%load, self, arg);
+	end
+	e.AttachObjectToBone = function(self, ...)
+		local slot, bone, multi, zoff = arg[1], arg[2], arg[3], arg[4];
+		if (type(slot) == "number" and type(bone) == "string" and not strfind(bone, "[%s%c]")) then
+			local s = format("%d %d %s", (multi and multi ~= 0) and 1 or 0, (zoff and zoff ~= 0) and 1 or 0, bone);
+			local b = CoopAttOf(self.id).bone;
+			b[bone] = b[bone] or {};
+			b[bone][slot] = format("A %d %s", slot, s);
+			CoopAttSend(self.id, b[bone][slot]);
+		end
+		return CoopPassOn(%att, self, arg);
+	end
+	-- the behaviours detach everything on the bone (Job_CarryBox: no handle, Idle_Any: a table)
+	e.DetachObjectToBone = function(self, ...)
+		local bone = arg[1];
+		if (type(bone) == "string" and not strfind(bone, "[%s%c]")) then
+			CoopAttOf(self.id).bone[bone] = nil;
+			CoopAttSend(self.id, "X "..bone);
+		end
+		return CoopPassOn(%det, self, arg);
+	end
+	e.AttachToBone = function(self, ...)
+		local child, bone = arg[1], arg[2];
+		if (type(child) == "table" and child.id and type(bone) == "string" and not strfind(bone, "[%s%c]")) then
+			CoopWrapAttachDraw(child, 1);
+			local b = CoopAttOf(self.id).bone;
+			b[bone] = b[bone] or {};
+			b[bone]["e"..child.id] = format("B %d %s", child.id, bone);
+			CoopAttSend(self.id, b[bone]["e"..child.id]);
+		end
+		return CoopPassOn(%bind, self, arg);
+	end
+end
+-- a player who joins later (CoopHudSync, again on each respawn: the client drops what is on the
+-- bone first, so it is not bound twice)
+function CoopSendAttach(server_slot)
+	for id, a in COOP_Att do
+		local e = System:GetEntity(id);
+		if (e) then
+			for slot, s in a.load do server_slot:SendCommand(format("ATT %d L %d %s", id, slot, s)); end
+			for bone, t in a.bone do
+				server_slot:SendCommand(format("ATT %d X %s", id, bone));
+				for k, s in t do server_slot:SendCommand(format("ATT %d %s", id, s)); end
+			end
+			for slot, mode in a.draw do server_slot:SendCommand(format("ATT %d D %d %d", id, slot, mode)); end
+			if (e.classname == "AICrate") then
+				local p = e:GetPos();
+				server_slot:SendCommand(format("ATT %d P %.2f %.2f %.2f", id, p.x, p.y, p.z));
+			end
+		end
+	end
 end
 -- An AI's spoken lines play only on the machine that says them: the server. Readability lines
 -- (C++, CAIHandler::DoReadibilityPack) come here from the ASI (FIX 18) with the line it picked,
@@ -1903,6 +2012,7 @@ end
 function CoopHudSync(server_slot)
 	CoopSendSequences(server_slot);
 	for id, v in COOP_HideState do server_slot:SendCommand("HIDE "..id.." "..v); end
+	call(CoopSendAttach, {server_slot}, "x", function(msg) System:LogAlways("coop: attach sync error: "..tostring(msg)); end);
 	CoopSendAllHP(server_slot);
 	CoopSendSeats(server_slot);
 	COOP_DropResend = {_time + 2, _time + 5, _time + 15};

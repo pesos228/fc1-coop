@@ -1003,6 +1003,38 @@ ClientStuff.ServerCommandTable["SAY"] = function(String, tk)
 	-- SayDialog gives nothing back when it could not play (no lips, no such file)
 	CoopMonEvent("C", (r and "say " or "say failed ")..e:GetName().." "..file);
 end
+-- what an AI holds for its job, as the server loads and binds it (COOP gamerules CoopWrapAttach):
+-- "ATT <id> L <slot> <scale> <file>" LoadObject, "D <slot> <mode>" DrawObject, "A <slot> <multi>
+-- <zoffset> <bone>" AttachObjectToBone, "X <bone>" DetachObjectToBone (all on the bone),
+-- "B <child id> <bone>" AttachToBone, "P <x> <y> <z>" a carried crate put down
+function CoopClientAttach(String, tk)
+	local e = System:GetEntity(tonumber(tk[2]) or 0);
+	local op = tk[3];
+	if (not (e and op)) then return; end
+	if (op == "L" and tk[6]) then
+		local file = strsub(String, strlen("ATT "..tk[2].." L "..tk[4].." "..tk[5].." ") + 1);
+		e:LoadObject(file, tonumber(tk[4]) or 0, tonumber(tk[5]) or 0);
+	elseif (op == "D" and tk[5]) then
+		e:DrawObject(tonumber(tk[4]) or 0, tonumber(tk[5]) or 0);
+	elseif (op == "A" and tk[7]) then
+		e:AttachObjectToBone(tonumber(tk[4]) or 0, tk[7], tonumber(tk[5]) or 0, tonumber(tk[6]) or 0);
+	elseif (op == "X" and tk[4]) then
+		e:DetachObjectToBone(tk[4]);
+	elseif (op == "B" and tk[5]) then
+		local child = System:GetEntity(tonumber(tk[4]) or 0);
+		if (child) then e:AttachToBone(child, tk[5]); end
+	elseif (op == "P" and tk[6]) then
+		e:SetPos({x = tonumber(tk[4]) or 0, y = tonumber(tk[5]) or 0, z = tonumber(tk[6]) or 0});
+		if (e.AwakePhysics) then e:AwakePhysics(1); end
+	else
+		return;
+	end
+	CoopMonEvent("C", "att "..e:GetName().." "..op.." "..(tk[4] or "").." "..(tk[5] or ""));
+end
+ClientStuff.ServerCommandTable["ATT"] = function(String, tk)
+	if (Game:IsServer()) then return; end
+	call(CoopClientAttach, {String, tk}, "x", function(msg) System:LogAlways("coop: ATT error: "..tostring(msg)); end);
+end
 -- the server broke the line off (COOP gamerules CoopWrapSay): "SAYSTOP <id>"
 ClientStuff.ServerCommandTable["SAYSTOP"] = function(String, tk)
 	if (Game:IsServer()) then return; end
