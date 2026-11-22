@@ -534,6 +534,7 @@ function CoopDrawHud(hud)
 	CoopDrawExit();
 	CoopDrawVoice(hud);
 	CoopDrawVote(hud);
+	CoopDrawSkipVotes();
 end
 
 -- Voice chat (asi/voice.c, push-to-talk: K, or the key set in Options > Controls, MenuScreens/
@@ -1092,6 +1093,8 @@ end
 ClientStuff.ServerCommandTable["SEQ"] = function(String, toktable)
 	CoopMonEvent("C", "sequence "..strsub(String, 5));
 	COOP_MySkipVote = nil; -- a new vote (CoopSkipVote)
+	CoopSkipReset();
+	COOP_SkipCardN = 0;
 	COOP_SeqPlayed[strsub(String, 5)] = 1; -- a SEQAT for it comes too late (CoopSendSequences)
 	if (not Game:IsServer()) then CoopPlayServerSequence(strsub(String, 5)); end
 end
@@ -1111,14 +1114,93 @@ ClientStuff.ServerCommandTable["SEQAT"] = function(String, tk)
 		writeto();
 	end
 end
--- a line from the server shown as a subtitle: seen in a cutscene too (COOP gamerules CoopCountSkipVote)
-ClientStuff.ServerCommandTable["MSUB"] = function(String, toktable)
-	if (Hud and Hud.AddSubtitle) then Hud:AddSubtitle(strsub(String, 6), 3); end
-	CoopMonEvent("C", "subtitle "..strsub(String, 6));
+-- Who votes to skip the cutscene (COOP gamerules CoopCountSkipVote, "SKIPWHO <player entity id>
+-- <1 yes, 0 taken back> <votes> <needed>"; owner's playtest 2026-11-20 item 7): the count on top
+-- of the screen while the cutscene plays, and for each player's first yes a card drawn as the voice
+-- boxes are (the game's HUD: dark fill, thin dull green outline), the Steam avatar on the left (a
+-- placeholder with the name's first letter without one), the name on the right. It comes up from
+-- the bottom edge, rises a little more as a balloon would and fades out. A vote taken back changes
+-- the count only; voting again shows no second card. Drawn with the HUD hidden (CoopDrawSkipVotes).
+COOP_SKIP_CARD_TIME, COOP_SKIP_CARD_IN, COOP_SKIP_CARD_FADE = 3, 0.35, 0.8
+COOP_SKIP_CARD_X, COOP_SKIP_CARD_W, COOP_SKIP_CARD_H, COOP_SKIP_CARD_TOP = 16, 200, 40, 470
+COOP_SkipCards, COOP_SkipCarded = {}, {} -- the cards up; the players who had one this cutscene
+function CoopSkipReset()
+	COOP_SkipCount, COOP_SkipCarded = nil, {};
+end
+ClientStuff.ServerCommandTable["SKIPWHO"] = function(String, tk)
+	local id, yes, c, need = tonumber(tk[2]) or 0, tonumber(tk[3]), tonumber(tk[4]) or 0, tonumber(tk[5]) or 1;
+	COOP_SkipCount = {c = c, need = need};
+	local e = System:GetEntity(id);
+	local name = (e and CoopMenuName) and CoopMenuName(e) or "";
+	CoopMonEvent("C", format("skip vote %s %d, %d/%d", name, yes or 0, c, need));
+	if (yes ~= 1 or COOP_SkipCarded[id]) then return; end
+	COOP_SkipCarded[id] = 1;
+	tinsert(COOP_SkipCards, {id = id, name = name, t = _time});
+	COOP_SkipCardN = (COOP_SkipCardN or 0) + 1; -- cards this cutscene, for tests/skip-vote.txt
+	CoopMonEvent("C", "skip card "..name);
+end
+function CoopSkipAvatar(id)
+	local e = System:GetEntity(id);
+	if (not e or not CoopMenuAvatar) then return; end
+	COOP_MenuAvatarSent = nil; -- CoopMenuAvatar asks the ASI once per call round
+	return CoopMenuAvatar(e);
+end
+function CoopDrawSkipVotes()
+	local cut = tonumber(getglobal("cl_display_hud")) == 0;
+	if (not cut) then COOP_SkipCount = nil; end -- the cutscene is over
+	if (not COOP_SkipCount and getn(COOP_SkipCards) == 0) then return; end
+	if (not COOP_VoiceBox) then COOP_VoiceBox = System:LoadImage("Textures/white16x16.dds") or 0; end
+	if (COOP_VoiceBox == 0) then return; end
+	Game:SetHUDFont("default", "default");
+	local k = COOP_SkipCount;
+	if (k and k.c > 0) then
+		local t = format("Skip cutscene: %d/%d", k.c, k.need);
+		local w = Game:GetHudStringSize(t, 16, 16);
+		System:DrawImageColor(COOP_VoiceBox, 400 - w * 0.5 - 10, 16, w + 20, 26, 4, 0, 0, 0, 0.5);
+		CoopVoiceFrame(400 - w * 0.5 - 10, 16, w + 20, 26, 1);
+		Game:WriteHudString(400 - w * 0.5, 21, t, 0.9, 0.92, 0.86, 1, 16, 16);
+	end
+	-- the newest lowest; a card is gone after its time (or from the last map: _time restarts)
+	local i, row = getn(COOP_SkipCards), 0;
+	while (i >= 1) do
+		local c = COOP_SkipCards[i];
+		local age = _time - c.t;
+		if (age < 0 or age >= COOP_SKIP_CARD_TIME) then
+			tremove(COOP_SkipCards, i);
+		else
+			local x, w, h = COOP_SKIP_CARD_X, COOP_SKIP_CARD_W, COOP_SKIP_CARD_H;
+			local rest = COOP_SKIP_CARD_TOP - row * (h + 6); -- where it settles
+			local y;
+			if (age < COOP_SKIP_CARD_IN) then -- up from below the screen, slowing down
+				local f = 1 - age / COOP_SKIP_CARD_IN;
+				y = rest + (600 - rest) * f * f;
+			else -- then floating up a little
+				y = rest - 14 * (age - COOP_SKIP_CARD_IN) / (COOP_SKIP_CARD_TIME - COOP_SKIP_CARD_IN);
+			end
+			local a = min(1, (COOP_SKIP_CARD_TIME - age) / COOP_SKIP_CARD_FADE);
+			y = floor(y + 0.5);
+			System:DrawImageColor(COOP_VoiceBox, x, y, w, h, 4, 0, 0, 0, 0.55 * a);
+			CoopVoiceFrame(x, y, w, h, a);
+			local tex = CoopSkipAvatar(c.id);
+			if (tex) then
+				System:DrawImageColor(tex, x + 4, y + 4, 32, 32, 4, 1, 1, 1, a);
+			else
+				System:DrawImageColor(COOP_VoiceBox, x + 4, y + 4, 32, 32, 4, 0.2, 0.3, 0.25, 0.8 * a);
+				local l = strupper(strsub(c.name, 1, 1));
+				Game:WriteHudString(x + 20 - Game:GetHudStringSize(l, 18, 18) * 0.5, y + 11, l, 0.75, 0.8, 0.7, a, 18, 18);
+			end
+			CoopVoiceFrame(x + 3, y + 3, 34, 34, a);
+			Game:WriteHudString(x + 44, y + 4, CoopVoiceFit(c.name, w - 50), 0.9, 0.92, 0.86, a, 15, 15);
+			Game:WriteHudString(x + 44, y + 21, "wants to skip", 0.62, 0.8, 0.5, a, 13, 13);
+			row = row + 1;
+		end
+		i = i - 1;
+	end
 end
 -- the players voted to skip the cutscene (COOP gamerules CoopCountSkipVote)
 ClientStuff.ServerCommandTable["SEQSKIP"] = function(String, toktable)
 	COOP_MySkipVote = nil;
+	CoopSkipReset();
 	CoopMonEvent("C", "cutscene skipped");
 	if (not Game:IsServer()) then CoopStopCutScenes(); end
 end

@@ -2560,6 +2560,9 @@ function CoopCountSkipVote(server_slot, v)
 		if (COOP_SkipVotes[slot:GetId()]) then c = c + 1; end
 	end
 	local need = floor(n / 2) + 1;
+	-- who voted and the count, for every player's cutscene (COOP ClientStuff SKIPWHO: a card with
+	-- the voter's avatar and name, the count on top; owner's playtest 2026-11-20 item 7)
+	Server:BroadcastCommand(format("SKIPWHO %d %d %d %d", server_slot:GetPlayerId() or 0, (v == 1) and 1 or 0, c, need));
 	if (c >= need) then
 		COOP_SkipVotes = {};
 		CoopMonEvent("S", "cutscene skipped by "..c.." of "..n);
@@ -2567,10 +2570,7 @@ function CoopCountSkipVote(server_slot, v)
 		if (CoopStopCutScenes) then CoopStopCutScenes(); else Movie:StopAllCutScenes(); end
 		Server:BroadcastCommand("SEQSKIP");
 	else
-		-- the HUD is hidden in a cutscene; its subtitles are not (COOP ClientStuff MSUB)
-		local text = format("Skip cutscene: %d/%d", c, need);
-		Server:BroadcastCommand("MSUB "..text);
-		CoopMonEvent("S", "announce "..text);
+		CoopMonEvent("S", "announce "..format("Skip cutscene: %d/%d", c, need));
 	end
 end
 
