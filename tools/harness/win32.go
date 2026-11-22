@@ -8,6 +8,7 @@ import (
 	"os"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -166,7 +167,15 @@ func capture(h hwnd) (*image.RGBA, error) {
 	if err == nil && !isBlack(img) {
 		return img, nil
 	}
-	return grab(h, w, ht, true)
+	// from the screen: other windows (the desktop app, an editor) cover it, so it comes on top for
+	// the grab, without taking the focus, and goes back after
+	const topmost, notopmost = ^uintptr(0), ^uintptr(1) // HWND_TOPMOST -1, HWND_NOTOPMOST -2
+	const swpNoMove, swpNoSize2, swpNoActivate2 = 0x2, 0x1, 0x10
+	pSetWindowPos.Call(uintptr(h), topmost, 0, 0, 0, 0, swpNoMove|swpNoSize2|swpNoActivate2)
+	time.Sleep(250 * time.Millisecond) // a frame or two drawn uncovered
+	img, err = grab(h, w, ht, true)
+	pSetWindowPos.Call(uintptr(h), notopmost, 0, 0, 0, 0, swpNoMove|swpNoSize2|swpNoActivate2)
+	return img, err
 }
 
 func grab(h hwnd, w, ht int, fromScreen bool) (*image.RGBA, error) {
