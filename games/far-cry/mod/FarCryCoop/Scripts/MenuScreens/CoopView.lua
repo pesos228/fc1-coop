@@ -40,13 +40,22 @@ end
 --   e_obj_view_dist_ratio: how far objects and vegetation are drawn at all;
 --   e_vegetation_sprites_distance_ratio: where vegetation turns from a model into a flat sprite;
 --   e_obj_lod_ratio: how far the detailed models are kept.
--- Pier, Medium, 800x600 (docs/findings.md): 1x 114 fps, 3x 107. A map change keeps them.
+--   r_DetailDistance: how far the ground's detail textures reach;
+--   e_terrain_lod_ratio: the ground's level of detail (smaller is finer: divided, not multiplied);
+--   e_obj_min_view_dist: the least distance any object is drawn at, whatever its size (set, not
+--     scaled: (percent - 100) / 2 m). An object is drawn to its size times e_obj_view_dist_ratio:
+--     a pistol on the ground ~15 m on Very High, grass ~5 m; a zoomed view draws farther, so with
+--     a scope or binoculars things "appear" (owner's playtest 2026-11-20 items 21-23).
+-- Pier, Medium, 800x600 (docs/findings.md): 1x 114 fps, 3x 107. Training, Very High, 1600x900
+-- (2026-11-22): 1x 134 fps, 3x with 60 m least 120, 5x with 150 m least 132. A map change keeps them.
 -- The game writes two of them to system.cfg on quit: a scaled value would come back as the
 -- player's own and be scaled again. So the player's values and ours are kept in view.lua too: a
 -- value still at ours keeps the kept base; any other (the Video options, a preset) is the
 -- player's new base.
-COOP_VIEW_VARS = {"e_obj_view_dist_ratio", "e_vegetation_sprites_distance_ratio", "e_obj_lod_ratio"}
-COOP_VIEW_MIN, COOP_VIEW_MAX = 100, 300 -- percent
+COOP_VIEW_VARS = {"e_obj_view_dist_ratio", "e_vegetation_sprites_distance_ratio", "e_obj_lod_ratio",
+	"r_DetailDistance", "e_terrain_lod_ratio"}
+COOP_VIEW_DIV = {e_terrain_lod_ratio = 1} -- divided by the scale
+COOP_VIEW_MIN, COOP_VIEW_MAX = 100, 500 -- percent
 COOP_ViewDist = COOP_ViewDist or 100
 COOP_ViewBase = COOP_ViewBase or {} -- var -> the player's own value
 COOP_ViewSet = COOP_ViewSet or {}   -- var -> the value set here
@@ -72,10 +81,15 @@ function CoopViewApply()
 				changed = 1;
 			end
 			local want = COOP_ViewBase[v] * m;
+			if (COOP_VIEW_DIV[v]) then want = COOP_ViewBase[v] / m; end
 			if (abs(want - cur) > 0.0001 * max(1, abs(want))) then setglobal(v, want); end
 			if (set ~= want) then COOP_ViewSet[v] = want; changed = 1; end
 		end
 	end
+	-- the least distance: 0 at 100 (the game's own; nothing else sets it)
+	local least = (COOP_ViewDist - 100) / 2;
+	local cur = tonumber(getglobal("e_obj_min_view_dist"));
+	if (cur and abs(cur - least) > 0.01) then setglobal("e_obj_min_view_dist", least); end
 	-- kept only while scaled: at 100 the game's own value is the player's (CoopViewDistSet saves 100)
 	if (changed and m ~= 1) then CoopViewSave(); end
 end
@@ -189,7 +203,7 @@ end
 -- Options > Video > Advanced Options > "More Options" (owner, 2026-11-20: a second page of the
 -- advanced video options, "next page" at the bottom right; its "Back" at the bottom left where the
 -- first page has "Basic Options"). Applied at once, as the sliders of Options > Video are.
-COOP_VIEW_STEPS = {{100, "Normal"}, {150, "Far"}, {200, "Very Far"}, {300, "Extreme"}}
+COOP_VIEW_STEPS = {{100, "Normal"}, {150, "Far"}, {200, "Very Far"}, {300, "Extreme"}, {500, "Maximum"}}
 UI.PageCoopVideoMore =
 {
 	GUI =
@@ -253,6 +267,23 @@ UI:CreateScreenFromTable("CoopVideoMore", UI.PageCoopVideoMore.GUI);
 -- menu shows (MenuScreens/MainScreen.lua) or a map starts (COOP ClientStuff OnSetPlayer)
 function CoopViewPatchMenus()
 	local P = UI and UI.PageOptionsVideoAdv;
+	-- a value the game's video options set is the player's new base at once: guessed from the
+	-- value it could equal ours (Texture Quality Medium r_DetailDistance 4 at 200% is 8, which is
+	-- High's own: High chosen then kept 4 as the base)
+	local U = P and P.user;
+	if (U and U.SetGlobal and not U.COOP_StockSetGlobal) then
+		local stock = U.SetGlobal;
+		U.COOP_StockSetGlobal = stock;
+		U.SetGlobal = function(self, name, value)
+			local r = %stock(self, name, value);
+			if (self.setglobalTestOnly == 0 and tonumber(value)) then
+				for i, v in COOP_VIEW_VARS do
+					if (v == name) then COOP_ViewBase[v], COOP_ViewSet[v] = tonumber(value), nil; end
+				end
+			end
+			return r;
+		end
+	end
 	if (not P or not P.GUI or P.GUI.coop_more) then return; end
 	P.GUI.coop_more = UI:CreateObjectFromTable("coop_more", {
 		skin = UI.skins.BottomMenuButton,
