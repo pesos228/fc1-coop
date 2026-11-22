@@ -1,0 +1,29 @@
+# The Esc menu keeps its dark panel after Co-op → Main Menu (owner's playtest 2026-11-20,
+# docs/specs/playtest-2026-11-20.md item 3: the frame stayed, the list's background went clear).
+# The panel is BackScreen's "BackStatic" (MenuScreens/UISystemUtils.lua GotoPage hides it for a
+# side-menu entry with showback 0); the Co-op page's "Main Menu" has 0, right for the game's own main
+# screen, and the mod sends that entry to the Esc menu (MenuScreens/MainScreen.lua GotoPage).
+# Run from the repo root: tools/bin/harness.exe test tests/menu-back-panel.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+sleep 20s
+lua server Game:HideMenu() Game:SendMessage("Switch")
+sleep 1s
+expect server UI:IsWidgetVisible(UI.PageBackScreen.GUI.BackStatic) => 1
+# the Co-op page's side menu, as a click on it: GotoPage(target, showback)
+lua server GotoPage("Coop")
+sleep 1s
+lua server GotoPage(strchar(36).."MainScreen"..strchar(36), 0)
+sleep 1s
+expect server UI:IsScreenActive("CoopInGameHost") => 1
+expect server UI:IsWidgetVisible(UI.PageBackScreen.GUI.BackStatic) => 1
+# the same from Load game
+lua server GotoPage("CoopLoadGame")
+sleep 1s
+lua server GotoPage(strchar(36).."MainScreen"..strchar(36), 0)
+sleep 1s
+expect server UI:IsWidgetVisible(UI.PageBackScreen.GUI.BackStatic) => 1
+lua server Game:HideMenu()
+expect-no-events
+down
