@@ -19,9 +19,10 @@ Campaign co-op for Far Cry 1 (2004) in the spirit of Sven Co-op and Synergy: the
 - Find game lists servers on the Internet, Friends and LAN tabs, with ping and filters (map, difficulty, free slots, password). Friends join through Steam with no port forwarding. LAN search covers every network adapter, VPNs such as ZeroTier included. Join by IP is there too, and the host's Esc menu shows all its addresses and the port.
 - Your name is your Steam name. A player with another version of the mod is turned away with both versions shown.
 - Install is one folder in the game's `Mods`.
+- Controls work with any keyboard layout, not only English.
 
 **Playing the campaign together**
-- The original maps with the single-player rules: checkpoints, saves, cutscenes, scripted events. Enemies notice, wake up and fight each player the same way, and every player has their own danger meter.
+- The original maps with the single-player rules: checkpoints, saves, cutscenes, scripted events. Enemies notice, wake up and fight each player the same way, and every player has their own danger meter. Canvas walls (tents, camo-covered shelters) hide you from enemies, as leaves do.
 - Death: "Press Mouse 1 to respawn" at the last checkpoint with its loadout, then 5 s of spawn protection.
 - Each player keeps their own loadout between maps, after a reconnect and in saves. Keys, mission items and explosives are not lost when you die. Weapons and items lying on the map can be taken once by every player (on Training both get the Desert Eagle and the binoculars).
 - Level end in the spirit of Synergy: the exit becomes a visible zone. Players who reach it wait there safe, with a countdown, and the map changes when more than half of the living players are in or the timer (120 s) runs out.
@@ -84,9 +85,10 @@ FarCryCoop's code is [MIT](LICENSE). The license of our own code will be chosen 
 - Find game показывает серверы на вкладках Internet, Friends и LAN, с пингом и фильтрами (карта, сложность, свободные места, пароль). Друзья заходят через Steam без проброса портов. Поиск по LAN идёт по всем сетевым адаптерам, включая VPN вроде ZeroTier. Есть и вход по IP: меню Esc у хоста показывает все его адреса и порт.
 - Ник — имя в Steam. Игрока с другой версией мода не пускает и показывает обе версии.
 - Установка — одна папка в `Mods` игры.
+- Управление работает при любой раскладке клавиатуры, не только английской.
 
 **Кампания вместе**
-- Оригинальные карты по правилам одиночной игры: чекпоинты, сохранения, катсцены, скриптовые события. Враги замечают, просыпаются и воюют с каждым игроком одинаково, индикатор опасности у каждого свой.
+- Оригинальные карты по правилам одиночной игры: чекпоинты, сохранения, катсцены, скриптовые события. Враги замечают, просыпаются и воюют с каждым игроком одинаково, индикатор опасности у каждого свой. Сквозь тканевые стены (палатки, ангары под камуфляжной тканью) враги не видят — как сквозь листву.
 - Смерть: «Press Mouse 1 to respawn» — возрождение на последнем чекпоинте с его снаряжением, потом 5 с неуязвимости.
 - Снаряжение у каждого своё и переносится между картами, после переподключения и в сохранениях. Ключи, миссионные предметы и взрывчатка после смерти не теряются. Оружие и предметы, лежащие на карте, может взять каждый игрок по разу (на Training Desert Eagle и бинокль достаются обоим).
 - Конец карты в духе Synergy: выход становится видимой зоной. Дошедшие ждут в ней в безопасности, идёт отсчёт; карта меняется, когда в зоне больше половины живых или кончился таймер (120 с).
