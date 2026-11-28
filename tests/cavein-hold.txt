@@ -1,0 +1,31 @@
+# Training, listen host + 1 client: the cave-in by the start (ProximityTrigger83 -> Mission
+# falldown: planks come down into the passage at x ~337, the route comes from the west) waits
+# until every player is past it. Owner's playtest 2026-11-24, item 19: one went ahead, the roof
+# came down, the other was cut off at the start. Owner's decision 2026-11-29: wait for all, with a
+# timer (tests/cavein-hold-timeout.txt). Past = east of x 338.5 and within 30 m (COOP_HOLDS).
+# Run from the repo root: tools/bin/harness.exe test tests/cavein-hold.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+sleep 30s
+lua server COOP_God=1
+lua server T_FD=0 T_Old=Mission.Event_falldown Mission.Event_falldown=function(s) T_FD=T_FD+1 System:LogAlways("T falldown") return T_Old(s) end
+# the client on the start side, 7 m before the trigger, short of the planks
+lua server CoopMovePlayer(Harness:RemotePlayer(), {x=333,y=1056,z=31.9})
+sleep 2s
+# the host walks into the trigger: nothing falls yet
+lua server CoopMovePlayer(_localplayer, {x=340.4,y=1056.4,z=31.9})
+sleep 4s
+expect server T_FD => 0
+# the client comes closer, still short of the planks: nothing yet
+lua server CoopMovePlayer(Harness:RemotePlayer(), {x=335,y=1056,z=31.9})
+sleep 3s
+expect server T_FD => 0
+# the client is past them: now they fall
+lua server CoopMovePlayer(Harness:RemotePlayer(), {x=342.4,y=1057.2,z=31.9})
+sleep 3s
+expect server T_FD => 1
+expect-log server T.falldown 1s
+expect server _LastCheckPPos.x > 340 and 1 or 0 => 1
+expect-no-events
+down

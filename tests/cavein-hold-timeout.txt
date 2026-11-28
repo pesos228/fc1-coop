@@ -1,0 +1,29 @@
+# Training, listen host + 1 client: the cave-in hold (tests/cavein-hold.txt) does not wait forever.
+# When its time runs out (COOP_HOLD_TIME, 60 s; 8 s here) the living players not past it are
+# brought to spots on its far side (not to the one who set it off: he may have gone back for the
+# other), the respawn point goes there, and the planks fall. Meanwhile one past it is told how many
+# are there.
+# Run from the repo root: tools/bin/harness.exe test tests/cavein-hold-timeout.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+sleep 30s
+lua server COOP_God=1 COOP_HOLD_TIME=10
+lua server T_FD=0 T_Old=Mission.Event_falldown Mission.Event_falldown=function(s) T_FD=T_FD+1 return T_Old(s) end
+lua server T_WH=Game.WriteHudString Game.WriteHudString=function(g,x,y,s,a,b,c,d,e,f,h) if y==350 then T_Lab=s T_LabT=_time end return T_WH(g,x,y,s,a,b,c,d,e,f,h) end
+lua server CoopMovePlayer(Harness:RemotePlayer(), {x=333,y=1056,z=31.9})
+sleep 2s
+lua server CoopMovePlayer(_localplayer, {x=340.4,y=1056.4,z=31.9})
+sleep 3s
+expect server T_FD => 0
+expect server strfind(tostring(T_LabT and _time - T_LabT < 1 and T_Lab), "Waiting for players: 1/2") and 1 or 0 => 1
+# the host goes back west for the client
+lua server CoopMovePlayer(_localplayer, {x=335,y=1056,z=31.9})
+sleep 9s
+expect server T_FD => 1
+lua server local p=new(_localplayer:GetPos()) local q=Harness:RemotePlayer():GetPos() System:LogAlways(format("T host %.1f %.1f client %.1f %.1f", p.x, p.y, q.x, q.y))
+expect server _localplayer:GetPos().x > 340 and 1 or 0 => 1
+expect server Harness:RemotePlayer():GetPos().x > 340 and 1 or 0 => 1
+expect server _LastCheckPPos.x > 340 and 1 or 0 => 1
+expect-no-events
+down
