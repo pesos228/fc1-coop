@@ -85,7 +85,17 @@ func (s *supervisor) backupConfigs() error {
 	}
 	// Windowed mode for every instance: loaded by CSystem::Init right after System.cfg.
 	// The user's system.cfg may have log_FileVerbosity = 0, which silences the log after init.
-	override := fmt.Sprintf("r_Fullscreen = \"0\"\r\nr_Width = \"%d\"\r\nr_Height = \"%d\"\r\n"+
+	// First the harness's video settings (tests/cfg/base.cfg): a run must not depend on what the
+	// player of this PC chose in Options.
+	override := ""
+	if s.run.BaseCfg != "" {
+		base, err := os.ReadFile(s.run.BaseCfg)
+		if err != nil {
+			return fmt.Errorf("base cfg: %w", err)
+		}
+		override = strings.ReplaceAll(strings.ReplaceAll(string(base), "\r\n", "\n"), "\n", "\r\n") + "\r\n"
+	}
+	override += fmt.Sprintf("r_Fullscreen = \"0\"\r\nr_Width = \"%d\"\r\nr_Height = \"%d\"\r\n"+
 		"log_Verbosity = \"3\"\r\nlog_FileVerbosity = \"3\"\r\n", s.run.Width, s.run.Height)
 	if !s.run.Sound { // muted, not off: the sound system stays up, so the game runs as it does for players
 		override += "s_SFXVolume = \"0\"\r\ns_MusicVolume = \"0\"\r\n"

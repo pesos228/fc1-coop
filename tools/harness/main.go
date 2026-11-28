@@ -208,7 +208,7 @@ func cmdUp(args []string) error {
 		return fmt.Errorf("unknown mode %q", *mode)
 	}
 	run := &Run{Dir: runDir, GameDir: *gameDir, Agent: filepath.Join(root, "scripts", "harness", "agent.lua"),
-		Mode: *mode, Map: *mapName, Mod: *mod, Width: *w, Height: *h, Sound: *sound, Cfg: *cfg, PName: *pname, SteamLoop: *steamLoop, SteamDLL: steamCopied, Proxy: *proxy && *mod != "", Started: time.Now()}
+		Mode: *mode, Map: *mapName, Mod: *mod, Width: *w, Height: *h, Sound: *sound, Cfg: *cfg, BaseCfg: baseCfg(root), PName: *pname, SteamLoop: *steamLoop, SteamDLL: steamCopied, Proxy: *proxy && *mod != "", Started: time.Now()}
 	if *asi != "" {
 		a, err := filepath.Abs(*asi)
 		if err != nil {
@@ -404,6 +404,15 @@ func steamDLL(root, gameDir, mod string, on bool) (bool, error) {
 		return false, fmt.Errorf("-steam: %w", err)
 	}
 	return true, os.WriteFile(marker, []byte("copied by the harness for a -steam run"), 0o644)
+}
+
+// baseCfg: the harness's own video settings (tests/cfg/base.cfg), when the repo has them.
+func baseCfg(root string) string {
+	p := filepath.Join(root, "tests", "cfg", "base.cfg")
+	if _, err := os.Stat(p); err != nil {
+		return ""
+	}
+	return p
 }
 
 // playerBuild refuses a run over a player build unpacked into the dev mod folder: its own
