@@ -1,0 +1,38 @@
+# Pier, listen host + 1 client: a copy of the paraglider for a player left at its launch spot
+# (CoopVehicleCopies, COOP gamerules) stands on the clients as on the server, turned the same way.
+# Owner's playtest 2026-11-24, item 18: the next glider came turned around. The copy was turned with
+# SetAngles after the spawn, which did not reach the clients (an empty vehicle sends no updates):
+# there it kept the spawn's default yaw. The host's flight is faked: a player in the driver's seat
+# table and the glider moved 30 m (a real take-off needs the AI-free boarding the harness lacks).
+# Run from the repo root: tools/bin/harness.exe test tests/glider-copy-angles.txt
+up -mode host -map pier -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("pier")
+wait server players>=2 -t 90s
+wait client1 players>=2 -t 240s
+# the start is under fire: both were dead within 30 s
+lua server COOP_God=1
+sleep 30s
+lua server function T_Copy() for i,e in System:GetEntities() do if e.classname=="Paraglider" and e:GetName()~="Paraglider0" then return e end end return nil end
+lua client1 function T_Copy() for i,e in System:GetEntities() do if e.classname=="Paraglider" and e:GetName()~="Paraglider0" then return e end end return nil end
+lua server function T_Yaw(e) local a=e:GetAngles() return a.z end
+lua client1 function T_Yaw(e) local a=e:GetAngles() return a.z end
+lua server function T_Off(a,b) local d=abs(a-b) while d>=360 do d=d-360 end if d>180 then d=360-d end return d end
+lua client1 function T_Off(a,b) local d=abs(a-b) while d>=360 do d=d-360 end if d>180 then d=360-d end return d end
+expect server tostring(T_Copy()) => nil
+lua server local g=System:GetEntityByName("Paraglider0") T_S=new(g.COOP_Start.pos) T_A=g.COOP_Start.ang.z System:LogAlways(format("T start %.1f %.1f %.1f yaw %.0f", T_S.x, T_S.y, T_S.z, T_A))
+# the level glider as the client sees it at its spot
+lua client1 T_A=T_Yaw(System:GetEntityByName("Paraglider0"))
+# the client on the flat ground toward the players' start, 8 m from the spot (closer to the edge it slid off the cliff)
+lua server CoopMovePlayer(Harness:RemotePlayer(),{x=819,y=1151,z=127.5})
+sleep 3s
+expect server Harness:RemotePlayer().cnt.health => 255
+# the check runs once a second; here at once, while the seat table names the host
+lua server local g=System:GetEntityByName("Paraglider0") g.driverT.entity=_localplayer g:SetPos({x=T_S.x,y=T_S.y+30,z=T_S.z+5}) CoopVehicleCopies() g.driverT.entity=nil
+expect-log server vehicle.copy 5s
+# without the fix the client's copy turned the right way only when it settled, 4-9 s later
+sleep 2s
+lua server local c=T_Copy() local p=c:GetPos() System:LogAlways(format("T copy server %d %.1f %.1f %.1f yaw %.0f", c.id, p.x, p.y, p.z, T_Yaw(c)))
+lua client1 local c=T_Copy() local p=c:GetPos() System:LogAlways(format("T copy client %d %.1f %.1f %.1f yaw %.0f", c.id, p.x, p.y, p.z, T_Yaw(c)))
+expect server T_Off(T_Yaw(T_Copy()), T_A) < 10 and 1 or 0 => 1
+expect client1 T_Off(T_Yaw(T_Copy()), T_A) < 10 and 1 or 0 => 1
+expect-no-events
+down
