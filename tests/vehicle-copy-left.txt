@@ -1,0 +1,40 @@
+# Fort, listen host + 1 client: a player who takes the level's boat (Zodiac0, two seats) and goes
+# leaves the other on the shore; a copy must come to the boat's start spot. Owner's playtest
+# 2026-11-24, item 11: the host went alone in it and no copy came. CoopVehicleCopies (COOP
+# gamerules) counted the free seat of the boat that had already gone, and copied only a full one.
+# Run from the repo root: tools/bin/harness.exe test tests/vehicle-copy-left.txt
+up -mode host -map fort -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("fort")
+wait server players>=2 -t 90s
+wait client1 players>=2 -t 240s
+sleep 30s
+lua server COOP_God=1
+lua server function T_N() local n=0 for i,e in System:GetEntities() do if e.classname=="InflatableBoat" then n=n+1 end end return n end
+lua client1 function T_N() local n=0 for i,e in System:GetEntities() do if e.classname=="InflatableBoat" then n=n+1 end end return n end
+expect server T_N() => 1
+# both in the boat and gone: nobody left on the shore, no copy
+lua server local b=System:GetEntityByName("Zodiac0") local p=new(b:GetPos()) CoopMovePlayer(_localplayer, {x=p.x+2,y=p.y,z=p.z+1}) CoopMovePlayer(Harness:RemotePlayer(), {x=p.x-2,y=p.y,z=p.z+1}) T_B=b T_S=p
+sleep 3s
+lua server local t=VC.GetAvailablePosition(T_B,_localplayer) t.entity=_localplayer VC.AddUserT(T_B,t) local u=VC.GetAvailablePosition(T_B,Harness:RemotePlayer()) u.entity=Harness:RemotePlayer() VC.AddUserT(T_B,u)
+sleep 3s
+lua server T_B:SetPos({x=T_S.x+40,y=T_S.y,z=T_S.z})
+sleep 5s
+expect server T_N() => 1
+# the client gets out and is brought back to the shore; the boat comes back to its spot
+lua server VC.EveryoneOutForce(T_B) T_B:SetPos(T_S)
+sleep 3s
+lua server CoopMovePlayer(Harness:RemotePlayer(), {x=T_S.x-6,y=T_S.y,z=T_S.z+1})
+sleep 3s
+# the host gets in and goes 40 m out
+lua server local b=System:GetEntityByName("Zodiac0") local p=new(b:GetPos()) CoopMovePlayer(_localplayer, {x=p.x+2,y=p.y,z=p.z+1}) T_B=b
+sleep 2s
+lua server local t=VC.GetAvailablePosition(T_B,_localplayer) t.entity=_localplayer VC.AddUserT(T_B,t)
+sleep 3s
+expect server tostring(T_B.driverT.entity == _localplayer or (T_B.passengersTT and T_B.passengersTT[1] and T_B.passengersTT[1].entity == _localplayer)) => 1
+# still at its spot with a free seat: no copy yet
+expect server T_N() => 1
+lua server local p=new(T_B:GetPos()) T_B:SetPos({x=p.x+40,y=p.y,z=p.z})
+sleep 5s
+expect server T_N() => 2
+expect client1 T_N() => 2
+expect-no-events
+down

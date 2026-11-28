@@ -423,10 +423,15 @@ end
 
 -- Vehicles with fewer seats than players (issue #5). A paraglider has one seat, a buggy or a boat
 -- two (InflatableBoat after CoopBoatSeats): the first players to reach them rode, the others had
--- nothing. Once players sit in one and every seat is taken, and no vehicle of that class at its
--- start spot (remembered while it was empty) has a free seat, spawn a copy on that spot, until the
--- vehicles that started there have a seat for every player. Only once the spot is clear (nothing
--- of that class within 6 m): a car spawned inside one that is still standing there would blow up.
+-- nothing. Once a vehicle with a player in it has left its start spot (remembered while it was
+-- empty; 20 m) and no vehicle of that class standing at that spot now has a free seat, spawn a copy
+-- there, until that spot has given one vehicle per player. Only once the spot is clear (nothing of
+-- that class within 6 m): a car spawned inside one that is still standing there would blow up.
+-- A free seat in a vehicle that has gone is no seat for the one left on the shore: the host went
+-- alone in Fort's two-seat Zodiac and no copy came (owner's playtest 2026-11-24, item 11;
+-- tests/vehicle-copy-left.txt); only full ones were copied. And only for someone who needs it: a
+-- living player on foot within 30 m of the spot (both players gone in one boat, or a captured
+-- enemy boat that drifted off where its crew died, must not leave a spare one; review 2026-11-28).
 -- Paraglider: Pier and Boat have 2, Rebellion 3, each at its own launch spot. The level's own
 -- vehicles keep their mission events (DriverIn, PlayerEntered); the copies are only for getting
 -- around. Not copied: FWDVehicle (7 seats; Swamp's Val4WD is one: AI driver, gunner and 5
@@ -460,21 +465,29 @@ function CoopVehicleCopies()
 	end
 	for i = 1, getn(cars) do
 		local taken = cars[i];
-		if (taken.mine == 1 and taken.free == 0) then
-			local s, free, here, clear = taken.e.COOP_Start.pos, 0, 0, 1;
+		local s = taken.e.COOP_Start.pos;
+		local t = taken.e:GetPos();
+		if (taken.mine == 1 and (t.x-s.x)*(t.x-s.x) + (t.y-s.y)*(t.y-s.y) + (t.z-s.z)*(t.z-s.z) >= 400) then -- gone (20 m)
+			local free, here, clear = 0, 0, 1;
 			for j = 1, getn(cars) do
 				local c = cars[j];
 				if (c.e.classname == taken.e.classname) then
 					local q = c.e.COOP_Start.pos;
-					if ((q.x-s.x)*(q.x-s.x) + (q.y-s.y)*(q.y-s.y) + (q.z-s.z)*(q.z-s.z) < 400) then -- same spot (20 m)
-						here = here + c.seats;
-						free = free + c.free;
-					end
-					q = c.e:GetPos();
-					if ((q.x-s.x)*(q.x-s.x) + (q.y-s.y)*(q.y-s.y) + (q.z-s.z)*(q.z-s.z) < 36) then clear = nil; end -- 6 m
+					if ((q.x-s.x)*(q.x-s.x) + (q.y-s.y)*(q.y-s.y) + (q.z-s.z)*(q.z-s.z) < 400) then here = here + 1; end -- from this spot
+					q = c.e:GetPos(); -- GetPos returns one shared table: read it before the next call
+					local d = (q.x-s.x)*(q.x-s.x) + (q.y-s.y)*(q.y-s.y) + (q.z-s.z)*(q.z-s.z);
+					if (d < 400) then free = free + c.free; end -- standing at the spot now
+					if (d < 36) then clear = nil; end -- 6 m
 				end
 			end
-			if (free == 0 and here < players and clear) then
+			local waiting;
+			for k, P in CoopPlayers() do
+				if (P.cnt and P.cnt.health > 0 and not P.theVehicle) then
+					local q = P:GetPos();
+					if ((q.x-s.x)*(q.x-s.x) + (q.y-s.y)*(q.y-s.y) + (q.z-s.z)*(q.z-s.z) < 900) then waiting = 1; end -- 30 m
+				end
+			end
+			if (free == 0 and here < players and clear and waiting) then
 				-- the position goes with the spawn: a SetPos after it did not reach the clients (they saw
 				-- the copy at 0,0: an empty vehicle sends no updates)
 				local g = Server:SpawnEntity(taken.e.classname, s);
