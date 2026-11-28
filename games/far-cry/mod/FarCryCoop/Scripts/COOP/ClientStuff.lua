@@ -5,6 +5,7 @@ Script:LoadScript("scripts/COOP/LevelEnd.lua");
 Script:LoadScript("scripts/COOP/Version.lua");
 Script:LoadScript("scripts/COOP/Materials.lua");
 Script:LoadScript("scripts/COOP/SaveScreen.lua");
+Script:LoadScript("scripts/COOP/HudWide.lua");
 
 -- Campaign missions list only a few weapons in <Weapons><Used>; the server loads the rest on demand,
 -- a remote client never does, so it cannot select, draw or fire them. OnInit runs after the level
@@ -562,8 +563,13 @@ end
 -- the harness agent wraps it too): wrap whatever is there now.
 function CoopHookHud()
 	if (not Hud or not Hud.OnUpdate or Hud.OnUpdate == Hud.COOP_DrawsInfo) then return; end
+	CoopHudWideInstall();
 	local stock = Hud.OnUpdate;
-	Hud.OnUpdate = function(self) %stock(self); CoopDrawHud(self); end
+	Hud.OnUpdate = function(self)
+		CoopHudWideHook(self); -- the radar on wide screens (HudWide.lua)
+		%stock(self);
+		CoopDrawHud(self);
+	end
 	Hud.COOP_DrawsInfo = Hud.OnUpdate;
 end
 function CoopDrawHud(hud)
