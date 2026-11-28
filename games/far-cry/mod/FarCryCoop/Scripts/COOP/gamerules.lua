@@ -1412,6 +1412,7 @@ end
 COOP_DefaultOnClientDisconnect = GameRules.OnClientDisconnect; -- the single-player rules, loaded above
 function GameRules:OnClientDisconnect(server_slot)
 	if (COOP_SeqSent) then COOP_SeqSent[server_slot:GetId()] = nil; end -- a rejoin gets the sequences again (CoopSendSequences)
+	if (COOP_EAnimSent) then COOP_EAnimSent[server_slot:GetId()] = nil; end -- and the animations (CoopSendEntityAnims)
 	if (COOP_AttSent) then COOP_AttSent[server_slot:GetId()] = nil; end -- and what the AIs hold (CoopSendAttach)
 	-- turned away for its version (CoopSetVersion): it never played, its equipment from the last
 	-- game stays as it was (its fresh spawn's had replaced it, review 2026-11-19)
@@ -1899,6 +1900,7 @@ function GameRules:OnUpdate(DeltaTime)
 		if e.ai and e.Say and not e.COOP_SayWrapped then CoopWrapSay(e) end
 		if e.classname == "GameEvent" and not e.COOP_Wrapped then CoopWrapGameEvent(e) end
 		if (e.Event_Hide or e.Event_UnHide) and not e.COOP_HideWrapped then CoopWrapHide(e) end
+		if COOP_EANIM_CLASSES[e.classname] and not e.COOP_EAnimWrapped then CoopWrapEntityAnim(e) end
 		if e.IsValidSource and e.Properties and e.Properties.bOnlyMyPlayer and not e.COOP_ProxWrapped then CoopWrapProximity(e) end
 		if e.OccupiedUse and e.OccupiedUse.OnUpdate and e.Empty and e.Occupied and not e.OccupiedUse.COOP_UseWrapped then CoopWrapUseStates(e) end
 		if e.Occupied and e.Occupied.COOP_LeaveWrapped then CoopSweepOccupied(e) end
@@ -2042,6 +2044,44 @@ function CoopWrapHide(e)
 	wrap("Event_UnHide", 0);
 end
 
+-- An object's animation started, stopped or reset by a mission event (Event_StartAnimation,
+-- Event_StopAnimtion, Event_ResetAnimation of BasicEntity and its kin): not replicated. A trigger
+-- of the host started the keycard reader's on the host only (Training ProximityKeyTrigger1 →
+-- Switches.KeyCardSwitch0: red, then the card and green), a client's stayed red (owner's playtest
+-- 2026-11-24, item 5; tests/keycard-switch.txt). The server sends each one ("EANIM <id> <start|stop|
+-- reset>", COOP ClientStuff), the started ones once to a player who joins later, and they go into
+-- the saves (CoopSave, CoopApplyMissionState). A client's own copies of these events run only from
+-- EANIM (CoopGuardEntityAnims): its copy of the trigger fires too when it uses the reader itself.
+-- Not the elevators (theirs move them, synced as they are) and not AnimObject, the cutscene actors
+-- (their sequences play on every machine).
+COOP_EANIM_CLASSES = {BasicEntity = 1, SaveableBasicEntity = 1}
+COOP_EAnimState, COOP_EAnimSent = {}, {} -- entity id -> its last one / server slot id -> 1; this file runs on every map load
+function CoopWrapEntityAnim(e)
+	e.COOP_EAnimWrapped = 1;
+	local wrap = function(name, v)
+		local old = %e[name];
+		if (not old) then return; end
+		%e[name] = function(self, a, b)
+			local r = %old(self, a, b);
+			COOP_EAnimState[self.id] = %v;
+			Server:BroadcastCommand("EANIM "..self.id.." "..%v);
+			return r;
+		end
+	end
+	wrap("Event_StartAnimation", "start");
+	wrap("Event_StopAnimtion", "stop");
+	wrap("Event_ResetAnimation", "reset");
+end
+-- once per client and map: a respawn sends HUDSYNC again, and the animation would play again
+function CoopSendEntityAnims(server_slot)
+	local id = server_slot:GetId();
+	if (COOP_EAnimSent[id]) then return; end
+	COOP_EAnimSent[id] = 1;
+	for eid, v in COOP_EAnimState do
+		if (v == "start") then server_slot:SendCommand("EANIM "..eid.." start"); end
+	end
+end
+
 -- A player who joins later never got the SEQ of the sequences started before: send each one with
 -- the time since its start ("SEQAT <ms> <name>", COOP ClientStuff), once per client and map (a
 -- respawn sends HUDSYNC again). A stopped one goes to its end.
@@ -2059,6 +2099,7 @@ end
 function CoopHudSync(server_slot)
 	CoopSendSequences(server_slot);
 	for id, v in COOP_HideState do server_slot:SendCommand("HIDE "..id.." "..v); end
+	CoopSendEntityAnims(server_slot);
 	call(CoopSendAttach, {server_slot}, "x", function(msg) System:LogAlways("coop: attach sync error: "..tostring(msg)); end);
 	CoopSendAllHP(server_slot);
 	CoopSendSeats(server_slot);
@@ -2260,7 +2301,7 @@ function CoopSave(name)
 	if (COOP_Exit) then CoopSaveMessage("no saving at the level exit"); return; end
 	if (strfind(name, "[^%w_]")) then System:LogAlways("coop_save: the name may have only letters, digits and _"); return; end
 	local save = {version = 2, map = COOP_Map, name = name, difficulty = COOP_Difficulty, players = {}, dead = {},
-		present = {}, ai = {}, state = {}, hidden = new(COOP_HideState), objectives = {}, radar = Hud and Hud.COOP_Radar};
+		present = {}, ai = {}, state = {}, hidden = new(COOP_HideState), eanim = new(COOP_EAnimState), objectives = {}, radar = Hud and Hud.COOP_Radar};
 	if (date) then save.date = date("%Y-%m-%d %H:%M"); end
 	for i, P in CoopPlayers() do
 		local t, a = P:GetPos(), P:GetAngles();
@@ -2436,6 +2477,13 @@ function CoopApplyMissionState(save)
 			if (not e.COOP_HideWrapped) then CoopWrapHide(e); end
 			local ev = (v == 1) and e.Event_Hide or e.Event_UnHide; -- wrapped: tells the clients (HIDE)
 			if (ev) then ev(e, e); else e:Hide(v); end
+		end
+	end
+	for id, v in (save.eanim or {}) do -- the started animations (CoopWrapEntityAnim)
+		local e = System:GetEntity(id);
+		if (e and v == "start" and COOP_EANIM_CLASSES[e.classname] and e.Event_StartAnimation) then
+			if (not e.COOP_EAnimWrapped) then CoopWrapEntityAnim(e); end
+			e:Event_StartAnimation(e); -- wrapped: tells the clients (EANIM)
 		end
 	end
 	if (Hud and save.objectives) then

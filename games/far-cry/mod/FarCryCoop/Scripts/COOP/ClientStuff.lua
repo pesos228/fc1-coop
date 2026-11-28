@@ -40,6 +40,7 @@ function ClientStuff:OnInit()
 	COOP_SeqPlayed = {}; -- a new map: its sequences (SEQ, SEQAT)
 	CoopHeliSeats();
 	CoopWrapSaveScreen(); -- a checkpoint with the Esc menu open (COOP SaveScreen.lua)
+	CoopGuardEntityAnims();
 	if (not Game:IsServer()) then CoopMaterialFixes("C"); end -- the host sets them in GameRules:OnUpdate
 	CoopMonEvent("C", "map");
 end
@@ -894,6 +895,37 @@ ClientStuff.ServerCommandTable["HIDE"] = function(String, toktable)
 	if (Game:IsServer() or not e) then return; end
 	e:Hide(tonumber(toktable[3]) or 0);
 	CoopMonEvent("C", "hide "..e:GetName().." "..tostring(toktable[3]));
+end
+
+-- an object's animation started, stopped or reset by a mission event on the server (COOP gamerules
+-- CoopWrapEntityAnim): the same event here, with its sound. The host's is its own.
+COOP_EANIM_EVENTS = {start = "Event_StartAnimation", stop = "Event_StopAnimtion", reset = "Event_ResetAnimation"}
+ClientStuff.ServerCommandTable["EANIM"] = function(String, toktable)
+	local e = System:GetEntity(tonumber(toktable[2]) or 0);
+	local name = COOP_EANIM_EVENTS[toktable[3] or ""];
+	if (Game:IsServer() or not e or not name or not e[name]) then return; end
+	COOP_EAnimFromServer = 1;
+	call(e[name], {e}, "x", function(msg) System:LogAlways("coop: EANIM error: "..tostring(msg)); end);
+	COOP_EAnimFromServer = nil;
+	CoopMonEvent("C", "eanim "..e:GetName().." "..toktable[3]);
+end
+-- a client's own copies of these events run only from EANIM: its copy of the trigger fires them too
+-- when it uses the reader itself, and the server's EANIM then played the animation and its sound a
+-- second time from the start (tests/keycard-switch.txt). Not on the host: its are the server's.
+COOP_EANIM_CLASSES = {BasicEntity = 1, SaveableBasicEntity = 1}
+function CoopGuardEntityAnims()
+	if (Game:IsServer()) then return; end
+	for i, e in System:GetEntities() do
+		if (COOP_EANIM_CLASSES[e.classname] and not e.COOP_EAnimGuarded) then
+			e.COOP_EAnimGuarded = 1;
+			for k, name in COOP_EANIM_EVENTS do
+				local old = e[name];
+				if (old) then
+					e[name] = function(self, a, b) if (COOP_EAnimFromServer) then return %old(self, a, b); end end
+				end
+			end
+		end
+	end
 end
 
 -- AI and other players' health from the server ("AIHP <id> <hp> ...", COOP gamerules

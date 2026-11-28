@@ -1,0 +1,51 @@
+# Training, listen host + 1 client: the keycard reader by the first locked door (ProximityKeyTrigger1,
+# key 1) sends StartAnimation to its switch (Switches.KeyCardSwitch0, a BasicEntity: red, then the
+# card in and green). An entity's animation is not replicated, and the trigger fires for the host
+# only, so on a client the reader stayed red (owner's playtest 2026-11-24, item 5). The client's copy
+# of the switch must start its animation too, once, also when the client uses the reader itself (its
+# own copy of the trigger fires there as well); a loaded save and a player who joins later must have
+# it green.
+# Run from the repo root: tools/bin/harness.exe test tests/keycard-switch.txt
+up -mode host -map training -clients 2 -idle 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+sleep 20s
+lua server COOP_God=1
+lua server function T_E(n) for i, e in System:GetEntities() do if (e:GetName() == n) then return e; end end end
+lua client1 function T_E(n) for i, e in System:GetEntities() do if (e:GetName() == n) then return e; end end end
+# count the animations the client's copy of the switch starts
+lua client1 T_N = 0 local e = T_E("Switches.KeyCardSwitch0") T_Old = e.StartAnimation e.StartAnimation = function(...) T_N = T_N + 1 return call(T_Old, arg) end
+expect client1 T_N => 0
+# the host uses the reader with its card: the trigger's Enter, as its use state sends it
+lua server BroadcastEvent(T_E("ProximityKeyTrigger1"), "Enter")
+sleep 2s
+expect client1 T_N => 1
+# the client uses it itself, with its own card: once more, not twice
+lua server Harness:RemotePlayer().keycards[1] = 1
+sleep 2s
+expect client1 tostring(_localplayer.keycards[1]) => 1
+lua server CoopMovePlayer(Harness:RemotePlayer(), {x=673.4,y=826.9,z=21.3})
+sleep 3s
+lua client1 Harness:Use()
+sleep 3s
+expect client1 T_N => 2
+# a save loaded: green on the host and the client
+lua server CoopSave("kctest")
+expect-log server saved.kctest:.2.players
+lua server CoopLoad("kctest")
+expect-log server loaded.kctest:.2.players 180s
+wait server players>=2 -t 120s
+wait client1 players>=2 -t 240s
+sleep 10s
+lua server COOP_LastSave=nil remove("Mods/FarCryCoop/save_kctest.lua")
+expect server tostring(T_E("Switches.KeyCardSwitch0").animstarted) => 1
+expect client1 tostring(T_E("Switches.KeyCardSwitch0").animstarted) => 1
+# a second player joins after it
+join client2 #Game:Connect("127.0.0.1",1,1)
+wait client2 players>=3 -t 150s
+sleep 10s
+lua client2 function T_E(n) for i, e in System:GetEntities() do if (e:GetName() == n) then return e; end end end
+expect client2 tostring(T_E("Switches.KeyCardSwitch0").animstarted) => 1
+expect-diff max=1 class=^Player$
+expect-no-events
+down
