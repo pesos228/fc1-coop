@@ -52,6 +52,8 @@ function CoopExitCause(sender, event)
 	return sender.COOP_Cause;
 end
 function COOP_BroadcastEvent(sender, event)
+	-- held back until the players are there (COOP gamerules CoopHoldEvent, server)
+	if (CoopHoldEvent and type(sender) == "table" and CoopHoldEvent(sender, event)) then return; end
 	local cause = type(sender) == "table" and CoopExitCause(sender, event);
 	local list = cause and sender.Events and sender.Events[event];
 	if (list) then

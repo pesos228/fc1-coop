@@ -723,6 +723,87 @@ function CoopSendHint(holder, P, text)
 	local slot = Server:GetServerSlotByEntityId(P.id);
 	if (slot) then slot:SendCommand("MHUD label "..text); end
 end
+-- Holds: a zone trigger whose event shuts the others out (Training: ProximityTrigger83 plays
+-- falldown, planks come down into the passage from the start, at x 336.9-337.0; one player went
+-- ahead and the other was cut off, owner's playtest 2026-11-24, item 19). Its Enter waits until
+-- every player is past it (alive, within COOP_HOLD_RADIUS of it and on its far side), or
+-- COOP_HOLD_TIME seconds; then the living ones not past it are brought to spots on the far side,
+-- the respawn point goes there (a dead one came back on the start side) and the event goes out
+-- (owner's decision 2026-11-29: wait for all, with a timer). Those past it are told how many are
+-- there. Per map, by trigger name: the far side as a bound on one axis (x >= 338.5: the planks lie
+-- west of it, the route comes from the west), spots walked to in the harness (2026-11-29, floor
+-- z 31.63).
+COOP_HOLDS = {training = {ProximityTrigger83 = {axis = "x", from = 338.5, spots = {
+	{x = 341.4, y = 1056.0, z = 31.9}, {x = 341.4, y = 1057.2, z = 31.9}, {x = 342.4, y = 1056.0, z = 31.9},
+	{x = 342.4, y = 1057.2, z = 31.9}, {x = 343.4, y = 1056.0, z = 31.9}, {x = 343.4, y = 1057.2, z = 31.9}}}}}
+COOP_HOLD_RADIUS = 30
+COOP_HOLD_TIME = 60
+COOP_HoldList = {} -- id -> trigger; this file runs on every map load
+-- From COOP_BroadcastEvent (LevelEnd.lua): 1 when the event is held back
+function CoopHoldEvent(sender, event)
+	if (event ~= "Enter" or sender.COOP_HoldDone or not sender.GetName or not Game:IsServer()) then return; end
+	local m = COOP_HOLDS[strlower(tostring(COOP_Map))];
+	local h = m and m[sender:GetName()];
+	if (not h) then return; end
+	if (not sender.COOP_Hold) then
+		local P = sender.Who;
+		if (not (type(P) == "table" and P.classname == "Player" and not P.ai)) then P = nil; end
+		sender.COOP_Hold = {t = _time + COOP_HOLD_TIME, def = h};
+		COOP_HoldList[sender.id] = sender;
+		CoopMonEvent("S", "hold "..sender:GetName().." by "..(P and P:GetName() or "-"));
+	end
+	return 1;
+end
+-- is P past the trigger e (at x, y, z) of hold def h?
+function CoopHoldPast(h, P, x, y, z)
+	if (not (P.cnt and P.cnt.health > 0)) then return; end
+	local q = P:GetPos();
+	local r2 = COOP_HOLD_RADIUS * COOP_HOLD_RADIUS;
+	if ((q.x - x) * (q.x - x) + (q.y - y) * (q.y - y) + (q.z - z) * (q.z - z) >= r2) then return; end
+	return q[h.axis] >= h.from;
+end
+function CoopHoldTick()
+	local done, nd = {}, 0;
+	for id, e in COOP_HoldList do
+		local h = e.COOP_Hold.def;
+		local p = e:GetPos();
+		local x, y, z = p.x, p.y, p.z; -- GetPos returns a shared table
+		local all, past, away, na = 0, {}, {}, 0;
+		for i, P in CoopPlayers() do
+			all = all + 1;
+			if (CoopHoldPast(h, P, x, y, z)) then
+				past[getn(past) + 1] = P;
+			elseif (P.cnt and P.cnt.health > 0) then
+				na = na + 1;
+				away[na] = P;
+			end
+		end
+		-- a dead player is not past it: the wait goes on while it respawns
+		if ((all > 0 and getn(past) == all) or _time >= e.COOP_Hold.t) then
+			nd = nd + 1;
+			done[nd] = {e = e, away = away, n = getn(past), all = all};
+		else
+			local text = format("Waiting for players: %d/%d (%d s)", getn(past), all, max(ceil(e.COOP_Hold.t - _time), 0));
+			for i = 1, getn(past) do
+				if (past[i] == _localplayer) then Hud.label = text; else CoopSendHint(e, past[i], text); end
+			end
+		end
+	end
+	-- after the loop: the event may start another hold (a new key while traversing is undefined)
+	for k = 1, nd do
+		local d = done[k];
+		local e, h = d.e, d.e.COOP_Hold.def;
+		COOP_HoldList[e.id] = nil;
+		e.COOP_HoldDone, e.COOP_Hold = 1, nil;
+		local n = getn(h.spots);
+		for i = 1, getn(d.away) do CoopMovePlayer(d.away[i], h.spots[mod(i - 1, n) + 1]); end
+		local s = h.spots[1];
+		_LastCheckPPos, _LastCheckPAngles = {x = s.x, y = s.y, z = s.z}, {x = 0, y = 0, z = 0};
+		CoopMonEvent("S", format("hold %s over: %d/%d past, brought %d", e:GetName(), d.n, d.all, getn(d.away)));
+		e.Who = nil; -- set when it was entered, up to COOP_HOLD_TIME ago: that entity may be gone
+		BroadcastEvent(e, "Enter");
+	end
+end
 -- Gates: use triggers whose event shuts the others out for good (2026-11-18, docs/findings.md:
 -- the Regulator computer deactivates its room's door, AutomaticDoor7, behind the one at it). As
 -- Synergy's trigger_coop: a press works only with more than half of the living players in the
@@ -1931,6 +2012,7 @@ function GameRules:OnUpdate(DeltaTime)
 		return
 	end
 	CoopRun("level end", CoopExitTick)
+	CoopRun("holds", CoopHoldTick)
 	if (not COOP_MaterialsFixed) then CoopRun("materials", function() COOP_MaterialsFixed = CoopMaterialFixes("S") > 0; end); end
 	CoopRun("votes", CoopVoteCheck) -- the time runs out, a player leaves
 	if (not COOP_PListTick or _time > COOP_PListTick + 1 or _time < COOP_PListTick) then
