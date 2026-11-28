@@ -1,0 +1,23 @@
+# Training, listen host + 1 client: a door for players only (bPlayerOnly=1, no AI) opens for a
+# joined player too. The stock Door:CanOpenDoor lets only _localplayer through such a door, so on a
+# client the hut fence door (Doors.HutFence_Door_Swing4) never opened. Found with playtest
+# 2026-11-24 item 10. The press is given as the player's use gets it (BasicPlayer ScriptEvent_Use
+# -> Door:OnUse): which entities a player is in contact with is the engine's, the same for all.
+# Run from the repo root: tools/bin/harness.exe test tests/door-player-only.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+sleep 30s
+lua server COOP_God=1
+lua server CoopMovePlayer(Harness:RemotePlayer(), {x=399.30,y=973.32,z=19.6})
+sleep 2s
+expect server tostring(System:GetEntityByName("Doors.HutFence_Door_Swing4"):GetState()) => Closed
+expect server System:GetEntityByName("Doors.HutFence_Door_Swing4"):CanOpenDoor(Harness:RemotePlayer()) => 1
+lua server System:GetEntityByName("Doors.HutFence_Door_Swing4"):OnUse(Harness:RemotePlayer())
+sleep 3s
+expect server tostring(System:GetEntityByName("Doors.HutFence_Door_Swing4"):GetState()) => Opened
+expect client1 tostring(System:GetEntityByName("Doors.HutFence_Door_Swing4"):GetState()) => Opened
+# still no AI through it
+expect server System:GetEntityByName("Doors.HutFence_Door_Swing4"):CanOpenDoor({ai=1, type="Player", cnt={health=100}}) => 0
+expect-no-events
+down
