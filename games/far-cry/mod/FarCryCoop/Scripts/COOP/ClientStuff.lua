@@ -4,6 +4,7 @@ Script:LoadScript("scripts/COOP/Monitor.lua");
 Script:LoadScript("scripts/COOP/LevelEnd.lua");
 Script:LoadScript("scripts/COOP/Version.lua");
 Script:LoadScript("scripts/COOP/Materials.lua");
+Script:LoadScript("scripts/COOP/SaveScreen.lua");
 
 -- Campaign missions list only a few weapons in <Weapons><Used>; the server loads the rest on demand,
 -- a remote client never does, so it cannot select, draw or fire them. OnInit runs after the level
@@ -38,6 +39,7 @@ function ClientStuff:OnInit()
 	CoopBindVoteKeys(); -- F3 / F4, or the keys of Options > Controls (MenuScreens/CoopVote.lua)
 	COOP_SeqPlayed = {}; -- a new map: its sequences (SEQ, SEQAT)
 	CoopHeliSeats();
+	CoopWrapSaveScreen(); -- a checkpoint with the Esc menu open (COOP SaveScreen.lua)
 	if (not Game:IsServer()) then CoopMaterialFixes("C"); end -- the host sets them in GameRules:OnUpdate
 	CoopMonEvent("C", "map");
 end

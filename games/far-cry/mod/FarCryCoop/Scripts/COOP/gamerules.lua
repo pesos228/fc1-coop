@@ -5,6 +5,7 @@ Script:LoadScript("scripts/COOP/Monitor.lua");
 Script:LoadScript("scripts/COOP/LevelEnd.lua");
 Script:LoadScript("scripts/COOP/Version.lua");
 Script:LoadScript("scripts/COOP/Materials.lua");
+Script:LoadScript("scripts/COOP/SaveScreen.lua");
 CoopMonEvent("S", "map "..tostring(COOP_Map)); -- this file runs on every map load
 
 -- In a multiplayer game BasicWeapon.Server:OnFire counts the shot of a player for the deathmatch
@@ -2316,7 +2317,7 @@ function CoopQuickSave() call(CoopSave, {"quick"}, "x", CoopSaveError); end
 if (not COOP_OldAfterSave) then COOP_OldAfterSave = Game.OnAfterSave or 0; end -- once: this file reloads
 function Game:OnAfterSave()
 	if (COOP_Map and Game:IsServer()) then call(CoopSave, {"auto"}, "x", CoopSaveError); end
-	if (COOP_OldAfterSave ~= 0) then return COOP_OldAfterSave(self); end
+	if (COOP_OldAfterSave ~= 0) then return CoopAfterSaveScreen(self, COOP_OldAfterSave); end -- not with the menu open (COOP SaveScreen.lua)
 end
 
 -- CoopLoad, CoopQuickLoad: Scripts/Multiplayer/AvailableMods.lua (CoopLoad runs from the main menu, before any co-op map)
