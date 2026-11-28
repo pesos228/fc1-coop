@@ -187,6 +187,9 @@ func cmdUp(args []string) error {
 		if steamCopied, err = steamDLL(root, *gameDir, *mod, *steam); err != nil {
 			return err
 		}
+		if err := playerBuild(*gameDir, *mod, *proxy, *steam); err != nil {
+			return err
+		}
 	}
 	var serverCmds []string
 	switch {
@@ -401,6 +404,29 @@ func steamDLL(root, gameDir, mod string, on bool) (bool, error) {
 		return false, fmt.Errorf("-steam: %w", err)
 	}
 	return true, os.WriteFile(marker, []byte("copied by the harness for a -steam run"), 0o644)
+}
+
+// playerBuild refuses a run over a player build unpacked into the dev mod folder: its own
+// Bin32\CryGame.dll loads its older hooks next to the injected -asi, and its Steam\steam_api.dll
+// gives every instance the Steam name instead of client1, client2. Every run after the 2026-11-24
+// playtest ran so until votes.txt failed on the names (2026-11-28).
+func playerBuild(gameDir, mod string, proxy, steam bool) error {
+	dir := filepath.Join(gameDir, "Mods", mod)
+	check := func(rel string) error {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err == nil {
+			return fmt.Errorf("%s: a player build is installed there (%s); move it out before a harness run", dir, rel)
+		}
+		return nil
+	}
+	if !proxy {
+		if err := check(filepath.Join("Bin32", "CryGame.dll")); err != nil {
+			return err
+		}
+	}
+	if !steam { // a -steam run uses an installed one (steamDLL)
+		return check(filepath.Join("Steam", "steam_api.dll"))
+	}
+	return nil
 }
 
 // cmdJoin runs a console line the way a player's input runs: the FarCryCoop ASI reads
