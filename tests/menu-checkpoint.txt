@@ -1,0 +1,50 @@
+# A checkpoint reached while the Esc menu is open leaves the menu working (owner's playtest
+# 2026-11-24, items 2 and 4: the HUD and "Saving Game" over the host's menu, a joined player's
+# screen frozen under it until "Return to Game"). A checkpoint (GameEvent) runs single player's
+# Game:OnBeforeSave / OnAfterSave (MenuScreens/Ingame/InGameSingle.lua): the "Saving Game" screen,
+# all other screens off, the UI overlay on and off. In single player nobody saves from the menu; in
+# co-op the game goes on behind it: the menu's screen went off while the game stayed in the menu.
+# The host's checkpoint runs both steps at once (COOP CoopWrapGameEvent); a joined player's own
+# copy of the trigger runs the stock timer.
+# Run from the repo root: tools/bin/harness.exe test tests/menu-checkpoint.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 150s
+sleep 40s
+lua server function T_Save(n, P) for i, e in System:GetEntities() do if (e.classname == "GameEvent" and e.Properties.nId == n) then e:Event_Save(P) return e:GetName() end end end
+lua client1 function T_Save(n, P) for i, e in System:GetEntities() do if (e.classname == "GameEvent" and e.Properties.nId == n) then e:Event_Save(P) return e:GetName() end end end
+lua server function T_Menu(s) return tostring(UI:IsScreenActive(s)).." "..tostring(Game:IsInMenu()) end
+lua client1 function T_Menu(s) return tostring(UI:IsScreenActive(s)).." "..tostring(Game:IsInMenu()) end
+
+# the host's menu open, a checkpoint: the menu stays
+lua server Game:SendMessage("Switch")
+sleep 2s
+expect server T_Menu("CoopInGameHost") => 1 1
+lua server T_Save(3, _localplayer)
+sleep 2s
+expect-log server saved.auto
+expect server T_Menu("CoopInGameHost") => 1 1
+lua server Game:SendMessage("Switch")
+sleep 2s
+expect server T_Menu("CoopInGameHost") => 0 nil
+
+# a joined player's menu open, its own copy of a checkpoint
+lua client1 Game:SendMessage("Switch")
+sleep 2s
+expect client1 T_Menu("CoopInGame") => 1 1
+lua client1 T_Save(4, _localplayer)
+sleep 3s
+expect client1 T_Menu("CoopInGame") => 1 1
+lua client1 Game:SendMessage("Switch")
+sleep 2s
+expect client1 T_Menu("CoopInGame") => 0 nil
+
+# out of the menu a checkpoint is as before: "Saving Game" and back to the game
+lua server T_Save(5, _localplayer)
+sleep 2s
+expect server T_Menu("CoopInGameHost") => 0 nil
+lua client1 T_Save(6, _localplayer)
+sleep 3s
+expect client1 T_Menu("CoopInGame") => 0 nil
+expect-no-events
+down
