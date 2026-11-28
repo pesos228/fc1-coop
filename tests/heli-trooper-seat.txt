@@ -1,0 +1,35 @@
+# Carrier, listen host + 1 client: an AI in a helicopter's passenger seat (a trooper it brings) sits
+# at that seat on the client too. Owner's playtest 2026-11-24, item 17: on Fort the client saw the
+# gunner in the door (tests/heli-gunner-seat.txt) and two troopers standing on the roof. A client's
+# Gunship had no passengersTT (Gunship:InitServer makes the seat tables; COOP ClientStuff
+# CoopHeliSeatTables kept only the gunner's), so VC:OnBind failed on the bind of a passenger.
+# The trooper is put in as VC:UserEntered does once it has walked to the helicopter (the walk is AI).
+# Run from the repo root: tools/bin/harness.exe test tests/heli-trooper-seat.txt
+up -mode host -map carrier -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("carrier")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 150s
+sleep 20s
+lua server COOP_God=1
+# a living mercenary other than the helicopter's pilot, the one with the lowest id (same on both)
+lua server function T_Pick() local b for i, e in System:GetEntities() do if (e.ai and e.type == "Player" and e.classname ~= "Player" and e.cnt and e.cnt.health > 0 and e:GetName() ~= "AttackGunship_Pilot" and e.Properties and e.Properties.species and (not b or e.id < b.id)) then b = e end end return b end T_Tr = T_Pick() System:LogAlways("T trooper "..T_Tr:GetName().." "..T_Tr.classname)
+lua client1 function T_Pick() local b for i, e in System:GetEntities() do if (e.ai and e.type == "Player" and e.classname ~= "Player" and e.cnt and e.cnt.health > 0 and e:GetName() ~= "AttackGunship_Pilot" and e.Properties and e.Properties.species and (not b or e.id < b.id)) then b = e end end return b end T_TrE = T_Pick() T_TrName = T_TrE:GetName()
+lua server local h=System:GetEntityByName("AttackGunship") local t=h.passengersTT[1] t.entity=T_Tr t.state=1 h.userCounter=(h.userCounter or 0)+1 VC.UserEntered(h,t)
+sleep 15s
+expect server System:GetEntityByName("AttackGunship").passengersTT[1].entity == T_Tr and 1 => 1
+lua client1 System:LogAlways("T trooper "..T_TrName)
+lua server function SeatOff(n) local h=System:GetEntityByName("AttackGunship") local g=n local p=h:GetHelperPos(h.passengersTT[1].in_helper or "trooper1") local x,y,z=p.x,p.y,p.z local q=g:GetPos() return sqrt((q.x-x)*(q.x-x)+(q.y-y)*(q.y-y)+(q.z-z)*(q.z-z)) end
+lua client1 function SeatOff(n) local h=System:GetEntityByName("AttackGunship") local g=n local helper=h.passengersTT and h.passengersTT[1].in_helper or "trooper1" local p=h:GetHelperPos(helper) local x,y,z=p.x,p.y,p.z local q=g:GetPos() return sqrt((q.x-x)*(q.x-x)+(q.y-y)*(q.y-y)+(q.z-z)*(q.z-z)) end
+lua server System:LogAlways("T seat off server "..SeatOff(T_Tr))
+lua client1 System:LogAlways("T seat off client "..SeatOff(System:GetEntityByName(T_TrName)))
+expect server (SeatOff(T_Tr) < 1) and 1 or 0 => 1
+expect client1 (SeatOff(System:GetEntityByName(T_TrName)) < 1) and 1 or 0 => 1
+# the trooper gets out as the helicopter drops it (Gunship:TrooperOut, the server unbinds it): on
+# the client it is out too, where the server has it
+lua server local h=System:GetEntityByName("AttackGunship") h.dropDelay=0 h.troopersNumber=1 h:TrooperOut(0.1)
+sleep 5s
+expect server tostring(System:GetEntityByName("AttackGunship").passengersTT[1].entity) => nil
+expect client1 tostring(System:GetEntityByName(T_TrName).theVehicle) => nil
+lua server local p=T_Tr:GetPos() System:LogAlways(format("T out server %.1f %.1f %.1f", p.x, p.y, p.z)) T_Out={x=p.x,y=p.y,z=p.z}
+lua client1 local p=System:GetEntityByName(T_TrName):GetPos() System:LogAlways(format("T out client %.1f %.1f %.1f", p.x, p.y, p.z))
+expect-no-events
+down

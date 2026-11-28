@@ -383,17 +383,25 @@ CoopWrapClientAIDriver();
 -- AttackGunship, playtest 2026-11-20 item 20, tests/heli-gunner-seat.txt). With the seat
 -- VC:OnBind -> VC:AddUserT seats it as in any vehicle (CoopWrapClientSeat). Made when the map
 -- starts on the client: a wrapped Gunship.Client.OnBind is not called, the entity keeps the
--- function it had when it was made. Only the gunner's: with passengersTT too the client's copy
--- would also run the troopers' and the explosion's code of the map events (Event_Kill:
--- VC.KillEveryone stops at the missing passengersTT, as before), and CargoChopper has no client
--- OnUnBind to let its troopers go.
+-- function it had when it was made. The troopers' seats (passengersTT) the same: without them a
+-- trooper's bind failed the same way and the troopers stood on the roof (Fort, playtest 2026-11-24
+-- item 17, tests/heli-trooper-seat.txt). The troopers get out in Gunship:UpdateServer (TrooperOut:
+-- the server unbinds them, VC.OnUnBind lets them go here); the client's own code uses the seats
+-- only in the bind and the unbind (VEHOUT for the troopers: COOP gamerules CoopWrapTrooperOut).
+-- Event_Kill on a copy (a map event the client's trigger copies fire too) ran HC.BlowUp until
+-- VC.KillEveryone met the missing seats: the lights off and the mounted gun let go, the rest is
+-- the server's (the explosion, the crew's deaths, IsDead and the map's events on it). It does just
+-- that now, with the seats there. Gunship only: CargoChopper has no client OnUnBind.
 function CoopHeliSeatTables(v)
 	if (v.gunnerT or v.passengersTT or not v.InitServer) then return; end
 	local reset, save = v.OnReset, v.EnableSave;
 	v.OnReset, v.EnableSave = function() end, function() end; -- InitServer's own calls
 	call(v.InitServer, {v}, "x", function(msg) System:LogAlways("coop: heli seats error: "..tostring(msg)); end);
 	v.OnReset, v.EnableSave = reset, save;
-	v.passengersTT = nil;
+	v.Event_Kill = function(self)
+		if (self.SwitchLight) then self:SwitchLight(0); end
+		if (self.ReleaseMountedWeapon) then self:ReleaseMountedWeapon(); end
+	end
 end
 function CoopHeliSeats()
 	if (Game:IsServer()) then return; end

@@ -364,6 +364,23 @@ function CoopWrapReleaseUser()
 		return r;
 	end
 end
+-- A helicopter drops its troopers in Gunship:UpdateServer (TrooperOut): an Unbind without the seat,
+-- not ReleaseUser, so the clients' copies stayed seated with their physics off (VC.OnUnBind takes
+-- seat 0, a Gunship has no driver's). Tell them as for a player (tests/heli-trooper-seat.txt).
+function CoopWrapTrooperOut(e)
+	e.COOP_TrooperWrapped = 1;
+	local old = e.TrooperOut;
+	if (not old) then return; end
+	e.TrooperOut = function(self, dt)
+		local before = {};
+		for i, t in (self.passengersTT or {}) do before[i] = t.entity; end
+		local r = %old(self, dt);
+		for i, t in (self.passengersTT or {}) do
+			if (before[i] and t.entity ~= before[i]) then Server:BroadcastCommand("VEHOUT "..self.id.." "..before[i].id); end
+		end
+		return r;
+	end
+end
 -- An AI that gets into a vehicle is bound at the start of its entering animation and seated when
 -- that ends, in VC:UserEntered, which only the server's vehicle update calls. Tell the clients then
 -- ("VSEAT <vehicle> <entity>", COOP ClientStuff): they seated it at the bind, 1-4 s early
@@ -1943,6 +1960,7 @@ function GameRules:OnUpdate(DeltaTime)
 		if e.ai and e.Say and not e.COOP_SayWrapped then CoopWrapSay(e) end
 		if e.classname == "GameEvent" and not e.COOP_Wrapped then CoopWrapGameEvent(e) end
 		if (e.Event_Hide or e.Event_UnHide) and not e.COOP_HideWrapped then CoopWrapHide(e) end
+		if e.classname == "Gunship" and not e.COOP_TrooperWrapped then CoopWrapTrooperOut(e) end
 		if COOP_EANIM_CLASSES[e.classname] and not e.COOP_EAnimWrapped then CoopWrapEntityAnim(e) end
 		if e.IsValidSource and e.Properties and e.Properties.bOnlyMyPlayer and not e.COOP_ProxWrapped then CoopWrapProximity(e) end
 		if e.OccupiedUse and e.OccupiedUse.OnUpdate and e.Empty and e.Occupied and not e.OccupiedUse.COOP_UseWrapped then CoopWrapUseStates(e) end
