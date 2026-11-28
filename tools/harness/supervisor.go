@@ -73,6 +73,14 @@ func (s *supervisor) backupConfigs() error {
 		if err := copyFile(src, filepath.Join(bak, f)); err != nil {
 			return err
 		}
+		// The mod's player files (field of view, name, bans) start empty, as the game's own settings
+		// start from tests/cfg/base.cfg: the player's view.lua with field of view 164 made fov.txt and
+		// view-distance*.txt red. Put back at down with the rest.
+		if strings.HasPrefix(f, "Mods/") {
+			if err := os.Remove(src); err != nil {
+				return err
+			}
+		}
 	}
 	// Plugins compute the game folder from their own path (<game>\Bin32\x.asi).
 	if s.run.ASI != "" {
