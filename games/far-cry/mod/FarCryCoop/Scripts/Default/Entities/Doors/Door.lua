@@ -139,7 +139,8 @@ function Door:IsCollisionFree()
 end
 
 function Door:CanOpenDoor( entity )
-	if (self.Properties.bPlayerOnly==1 and entity ~= _localplayer) then
+	-- COOP: every player, not only this machine's (as AutomaticDoor, which asks type=="Player")
+	if (self.Properties.bPlayerOnly==1 and entity ~= _localplayer and not (entity.type == "Player" and not entity.ai)) then
 		return 0;
 	end
 
