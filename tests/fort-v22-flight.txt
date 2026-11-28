@@ -23,5 +23,19 @@ sleep 15s
 lua server System:LogAlways("T V2 30s server "..T_V())
 lua client1 System:LogAlways("T V2 30s client "..T_V())
 expect-diff max=10 class=^CargoChopper$
+# then AITrigger5's Reinforcment: it drops its troopers at HELI_DROP_FORT and flies off to HELI_BASE2
+lua server BroadcastEvent(System:GetEntityByName("AITrigger5"), "Enter")
+sleep 30s
+lua server System:LogAlways("T V2 reinf 30s server "..T_V())
+lua client1 System:LogAlways("T V2 reinf 30s client "..T_V())
+expect-diff max=10 class=^CargoChopper$
+sleep 30s
+lua server System:LogAlways("T V2 reinf 60s server "..T_V())
+lua client1 System:LogAlways("T V2 reinf 60s client "..T_V())
+expect-diff max=10 class=^CargoChopper$
+sleep 30s
+lua server System:LogAlways("T V2 reinf 90s server "..T_V())
+lua client1 System:LogAlways("T V2 reinf 90s client "..T_V())
+expect-diff max=10 class=^CargoChopper$
 expect-no-events
 down
