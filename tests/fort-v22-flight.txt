@@ -1,0 +1,27 @@
+# Fort, listen host + 1 client: the tiltrotor at the end of the map (V2, a CargoChopper; AreaTrigger49
+# sends it GoPath on v22path) flies on the clients as on the server. Owner's playtest 2026-11-24,
+# item 21: on a client it hung in the sky, nose up, rotors turning, while it should have flown off
+# (video in local/docs).
+# Run from the repo root: tools/bin/harness.exe test tests/fort-v22-flight.txt
+up -mode host -map fort -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("fort")
+wait server players>=2 -t 90s
+wait client1 players>=2 -t 240s
+sleep 30s
+lua server COOP_God=1
+lua server function T_V() local p=System:GetEntityByName("V2"):GetPos() return format("%.0f %.0f %.0f", p.x, p.y, p.z) end
+lua client1 function T_V() local p=System:GetEntityByName("V2"):GetPos() return format("%.0f %.0f %.0f", p.x, p.y, p.z) end
+lua server System:LogAlways("T V2 start server "..T_V())
+lua client1 System:LogAlways("T V2 start client "..T_V())
+expect-diff max=5 class=^CargoChopper$
+# the trigger's event, as when a player walks into AreaTrigger49
+lua server BroadcastEvent(System:GetEntityByName("AreaTrigger49"), "Enter")
+sleep 15s
+lua server System:LogAlways("T V2 15s server "..T_V())
+lua client1 System:LogAlways("T V2 15s client "..T_V())
+expect-diff max=10 class=^CargoChopper$
+sleep 15s
+lua server System:LogAlways("T V2 30s server "..T_V())
+lua client1 System:LogAlways("T V2 30s client "..T_V())
+expect-diff max=10 class=^CargoChopper$
+expect-no-events
+down
