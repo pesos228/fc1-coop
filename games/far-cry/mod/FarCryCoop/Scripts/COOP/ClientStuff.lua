@@ -869,6 +869,20 @@ function CoopDrawGates()
 	end
 end
 
+-- our copies given back by a respawn (COOP gamerules CoopUntakePicks): drawn again, ours to take.
+-- "PSHOW <id> ...". On the host the entity is the server's own, drawn for the others all along.
+ClientStuff.ServerCommandTable["PSHOW"] = function(String, tk)
+	for i = 2, getn(tk) do
+		local e = System:GetEntity(tonumber(tk[i]) or 0);
+		if (e and e.COOP_Taken) then
+			e.COOP_Taken = nil;
+			e:DrawObject(0, 1);
+			if (e.DrawCharacter) then e:DrawCharacter(0, 1); end
+			if (not Game:IsServer()) then e.weapon = e.COOP_Weapon; end
+		end
+	end
+end
+
 -- an entity hidden or shown by a mission event on the server (COOP gamerules CoopWrapHide)
 -- level pickups we took our copy of (COOP gamerules CoopWrapPickups): they stay for the others, here
 -- they go. Only drawn off: on the host this is the server's own entity, which the others still take.
@@ -881,7 +895,7 @@ ClientStuff.ServerCommandTable["PHIDE"] = function(String, tk)
 			e:DrawObject(0, 0);
 			if (e.DrawCharacter) then e:DrawCharacter(0, 0); end
 			-- our own copy (not the host's shared entity): no "drop your weapon and pick up" over it
-			if (not Game:IsServer()) then e.weapon = nil; end
+			if (not Game:IsServer()) then e.COOP_Weapon, e.weapon = e.weapon, nil; end
 			if (tk[2] == "1" and e.soundobj) then -- just picked: its sound, as the stock Picked state
 				Sound:SetSoundVolume(e.soundobj, 255);
 				Sound:SetSoundPosition(e.soundobj, e:GetPos());

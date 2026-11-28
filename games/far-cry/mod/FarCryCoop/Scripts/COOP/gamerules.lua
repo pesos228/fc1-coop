@@ -1141,6 +1141,12 @@ function CoopWrapPickups()
 		self.ammopicked = nil;
 		if (not picked) then return; end -- nothing, or only a weapon's ammo
 		self.COOP_Left[key] = nil;
+		-- the binoculars' and the flashlight's pick only sends "GI B" / "GI F": the taker's own
+		-- machine gives them, the server's copy of a joined player never had them, so no save
+		-- point and no map change kept them (owner's playtest 2026-11-24, item 6;
+		-- tests/respawn-pickups.txt). The host's is its own player: given already.
+		if (self.classname == "PickupBinoculars" and collider.cnt.has_binoculars ~= 1) then collider.cnt:GiveBinoculars(1); end
+		if (self.classname == "PickupFlashlight" and collider.cnt.has_flashlight ~= 1) then collider.cnt:GiveFlashLight(1); end
 		taken[key] = 1;
 		COOP_PickTaken[self.id] = taken;
 		if (not self.COOP_PickedOnce) then -- the mission hears of it once, as of the stock pick
@@ -1158,6 +1164,42 @@ function CoopCopyTaken(t)
 		for k, v in keys do c[id][k] = v; end
 	end
 	return c;
+end
+-- A respawn gives the save point's equipment back (CoopApplyLoadouts), as single player reloads
+-- it; what was taken after the save point went with the death, and the copies stayed taken: they
+-- were gone for that player for good (owner's playtest 2026-11-24, item 6: the binoculars and
+-- weapons; tests/respawn-pickups.txt). Single player's reload puts them back on the map: here they
+-- become that player's to take again, at the respawn itself (CoopOweSavePoint), with or without a
+-- save point (before the first one the respawn gives the mission's start, so all of them), and
+-- before a save in the second until the equipment is given could see them taken.
+-- COOP_PickAtSave: key -> {pickup id = 1} at its save point (CoopSave; empty at a map's start: this
+-- file runs on every map load; a loaded save's own).
+COOP_PickAtSave = {}
+function CoopPicksOf(key)
+	local t = {};
+	for id, keys in COOP_PickTaken do if (keys[key]) then t[id] = 1; end end
+	return t;
+end
+function CoopUntakePicks(key, slot)
+	local keep, list, k = COOP_PickAtSave[key] or {}, {}, 0;
+	for id, keys in COOP_PickTaken do
+		if (keys[key] and not keep[id]) then
+			keys[key] = nil;
+			k = k + 1;
+			list[k] = tostring(id);
+			-- a whole copy again, and no "given lately" time: binoculars, flashlight and goggles
+			-- give nothing within 6 s of it and still count as picked
+			local e = System:GetEntity(id);
+			if (e) then
+				if (e.COOP_Left) then e.COOP_Left[key] = nil; end
+				if (e.COOP_Last) then e.COOP_Last[key] = nil; end
+			end
+		end
+	end
+	if (k > 0) then
+		CoopSendPacked("PSHOW", list, slot);
+		CoopMonEvent("S", format("respawn gives back %d pickups (%s)", k, key));
+	end
 end
 -- the copies a player took, hidden again on his machine (a reconnect, a save load)
 function CoopSendTaken(slot, key)
@@ -1294,6 +1336,7 @@ function CoopOweSavePoint(slot, old)
 	if (slot:GetPlayerId() == old) then return; end -- not respawned yet (the first request, or too early)
 	local key = CoopSlotKey(slot);
 	if (key and COOP_SavePoint[key]) then COOP_RespawnOwed[key] = 1; end
+	if (key) then CoopUntakePicks(key, slot); end -- what was taken after the save point (CoopPicksOf)
 end
 -- In a save they are the team's: the host gets them all after the load (on a dedicated server the
 -- first player to spawn), so they never wait for a player who does not come back.
@@ -2312,6 +2355,7 @@ function CoopSave(name)
 		if (key and P.cnt.health > 0) then
 			COOP_Progress[key] = CoopKeyLoadout(key, P);
 			COOP_SavePoint[key] = CoopKeyLoadout(key, P);
+			COOP_PickAtSave[key] = CoopPicksOf(key);
 		end
 		L.pos = {x = t.x, y = t.y, z = t.z};
 		L.ang = {x = a.x, y = a.y, z = a.z};
@@ -2450,6 +2494,13 @@ function CoopApplyMissionState(save)
 	end
 	for i = 1, n do Server:RemoveEntity(gone[i]); end
 	COOP_PickTaken = CoopCopyTaken(save.taken or {});
+	COOP_PickAtSave = {}; -- the save is every player's save point (CoopUntakePicks)
+	for id, keys in COOP_PickTaken do
+		for key, v in keys do
+			COOP_PickAtSave[key] = COOP_PickAtSave[key] or {};
+			COOP_PickAtSave[key][id] = 1;
+		end
+	end
 	for i, slot in Server:GetServerSlotMap() do
 		local key = COOP_SlotKeys[slot:GetId()];
 		if (key) then CoopSendTaken(slot, key); end
