@@ -706,6 +706,19 @@ function CoopWrapUseStates(e)
 		end
 	end
 end
+-- a hint line for a joined player's screen (MHUD label, COOP ClientStuff keeps it 1.5 s): once a
+-- second per player and holder, as the holder asks for it every frame. The stock doors show theirs
+-- from their server state to _localplayer only; the COOP copies of Door.lua and AutomaticDoor.lua
+-- send it to the others with this (owner's playtest 2026-11-24, item 10).
+function CoopSendHint(holder, P, text)
+	if (not P or P == _localplayer or P.ai or P.type ~= "Player" or not text or text == "") then return end
+	local at = holder.COOP_HintTo or {};
+	holder.COOP_HintTo = at;
+	if ((at[P.id] or 0) > _time) then return end
+	at[P.id] = _time + 1;
+	local slot = Server:GetServerSlotByEntityId(P.id);
+	if (slot) then slot:SendCommand("MHUD label "..text); end
+end
 -- Gates: use triggers whose event shuts the others out for good (2026-11-18, docs/findings.md:
 -- the Regulator computer deactivates its room's door, AutomaticDoor7, behind the one at it). As
 -- Synergy's trigger_coop: a press works only with more than half of the living players in the
