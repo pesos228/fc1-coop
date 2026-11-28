@@ -1,0 +1,28 @@
+# Training, listen host + 1 client: a player at a closed door that opens with the use key sees the
+# hint "press use to open the door" on its own screen. Owner's playtest 2026-11-24, item 10: no
+# hint at doors. The stock Door shows it in its server state (Server.Closed.OnContact) and only for
+# _localplayer, so a client never got it.
+# Run from the repo root: tools/bin/harness.exe test tests/door-hint.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 120s
+sleep 30s
+lua server COOP_God=1
+# the last label each screen drew, and when (Hud:DrawLabel writes it at y 350)
+lua server T_WH=Game.WriteHudString Game.WriteHudString=function(g,x,y,s,a,b,c,d,e,f,h) if y==350 then T_Lab=s T_LabT=_time end return T_WH(g,x,y,s,a,b,c,d,e,f,h) end
+lua client1 T_WH=Game.WriteHudString Game.WriteHudString=function(g,x,y,s,a,b,c,d,e,f,h) if y==350 then T_Lab=s T_LabT=_time end return T_WH(g,x,y,s,a,b,c,d,e,f,h) end
+lua server function T_Seen() return (T_LabT and _time - T_LabT < 1 and T_Lab) or "none" end
+lua client1 function T_Seen() return (T_LabT and _time - T_LabT < 1 and T_Lab) or "none" end
+lua server local d=System:GetEntityByName("Doors.Armoury_Door_Swing0") System:LogAlways("T door "..tostring(d:GetState()).." auto "..tostring(d.Properties.bAutomatic).." locked "..tostring(d.bLocked))
+# the host inside the armoury by the start, at its door
+lua server CoopMovePlayer(_localplayer, {x=344.5,y=1043.0,z=31.8})
+sleep 3s
+lua server System:LogAlways("T host label "..tostring(T_Seen()))
+expect server T_Seen() => @OpenDoor
+# the client at it, the host away
+lua server CoopMovePlayer(_localplayer, {x=340,y=1030,z=33.5}) CoopMovePlayer(Harness:RemotePlayer(), {x=344.5,y=1043.0,z=31.8})
+sleep 3s
+lua client1 System:LogAlways("T client label "..tostring(T_Seen()))
+expect client1 T_Seen() => @OpenDoor
+expect-no-events
+down
