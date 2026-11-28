@@ -495,6 +495,10 @@ function CoopVehicleCopies()
 				g:SetAngles(taken.e.COOP_Start.ang);
 				g:EnableSave(0);
 				g.COOP_Start = taken.e.COOP_Start;
+				-- where it stands goes to the clients with the rest check right after this one (the same
+				-- tick, after the spawn on the same channel), not once it has settled there (the angles
+				-- of the spawn did not reach them, CoopSyncDrops)
+				COOP_Drops[g.id] = {born = _time, t = _time, boat = 1, x = s.x, y = s.y, z = s.z};
 				CoopMonEvent("S", "vehicle copy "..g:GetName().." ("..taken.e.classname..") at "..taken.e:GetName());
 				return; -- one per second; the new one is free until someone takes it
 			end
@@ -1739,7 +1743,11 @@ end
 -- Boats too, only once at rest (a sailing one is the snapshot's): a client that came in after a
 -- parked boat settled on the water kept it at the level's height (Steam AB01_attackboat2, 3.4 m up,
 -- 10-30 s: the server sends a body checksums only until the client asks for its state, ASI notes).
-COOP_REST_CLASSES = {BasicEntity = 1, RigidBody = 1, DestroyableObject = 1, Boat = 2, InflatableBoat = 2, BoatPatrol = 2}
+-- The vehicles that get copies too (CoopVehicleCopies), the copies included: a copy turned with
+-- SetAngles after its spawn stood the spawn's way on the clients until it settled, 4-9 s (Pier
+-- glider turned 90 degrees, owner's playtest 2026-11-24, item 18; tests/glider-copy-angles.txt).
+COOP_REST_CLASSES = {BasicEntity = 1, RigidBody = 1, DestroyableObject = 1, Boat = 2, InflatableBoat = 2, BoatPatrol = 2,
+	Paraglider = 2, Buggy = 2}
 COOP_Drops = {} -- id -> {x, y, z (last sample), sx, sy, sz, s (sent), t (sent at), born, drop}; this file runs on every map load
 COOP_DropResend = {}
 -- And to everybody every COOP_REST_RESEND seconds: a client's copy may drift off after it was set
@@ -1766,12 +1774,21 @@ function CoopSendRest(list, slot) CoopSendPacked("PPOS", list, slot); end
 -- a drop (spawned pickup) or a rigid prop of the level
 function CoopRestTracked(e)
 	if (e.id >= COOP_STATIC_IDS) then
+		if (COOP_COPY_CLASSES[e.classname]) then return 1; end -- a vehicle copy
 		return BasePickup and e.Physicalize == BasePickup.Physicalize; -- pickup classes copy BasePickup's functions
 	end
 	if (not COOP_REST_CLASSES[e.classname]) then return; end
 	if (e.classname ~= "BasicEntity") then return 1; end
 	local ph = e.Properties and e.Properties.Physics;
 	return ph and ph.bRigidBody == 1;
+end
+-- a vehicle with anybody in any seat (passengers too: the buggy's second seat, a boat's
+-- CoopBoatSeats) is the snapshot's
+function CoopCrewed(e)
+	if ((e.userCounter or 0) > 0) then return 1; end
+	if (not e.driverT) then return; end
+	local seats = CoopSeatList(e);
+	for j = 1, getn(seats) do if (seats[j].entity) then return 1; end end
 end
 function CoopSyncDrops()
 	local out, k = {}, 0;
@@ -1782,12 +1799,18 @@ function CoopSyncDrops()
 	end
 	if (again) then
 		COOP_RestResendAt = _time + COOP_REST_RESEND;
-		for id, d in COOP_Drops do if (d.s) then k = k + 1; out[k] = id.." "..d.s; end end
+		for id, d in COOP_Drops do
+			-- not to a vehicle somebody got into since the last check (its rest place is old: a glider
+			-- goes 4 m up as one gets in; the check below clears it only after this)
+			local e = d.s and d.boat and System:GetEntity(id);
+			if (e and CoopCrewed(e)) then d.s, d.sx = nil, nil; end
+			if (d.s) then k = k + 1; out[k] = id.." "..d.s; end
+		end
 	end
 	for i, e in System:GetEntities() do
 		if (not COOP_Drops[e.id] and not e.COOP_NoRest) then
 			if (CoopRestTracked(e)) then
-				COOP_Drops[e.id] = {born = _time, t = _time, drop = (e.id >= COOP_STATIC_IDS), boat = (COOP_REST_CLASSES[e.classname] == 2)};
+				COOP_Drops[e.id] = {born = _time, t = _time, drop = (e.id >= COOP_STATIC_IDS and not COOP_COPY_CLASSES[e.classname]), boat = (COOP_REST_CLASSES[e.classname] == 2)};
 			else
 				e.COOP_NoRest = 1; -- looked at once
 			end
@@ -1805,7 +1828,7 @@ function CoopSyncDrops()
 			local sent = d.sx and (x - d.sx) * (x - d.sx) + (y - d.sy) * (y - d.sy) + (z - d.sz) * (z - d.sz) < 0.0025;
 			-- a body that never comes to rest (a deck under way, a pontoon on the water): every second
 			-- a boat with anybody in it is the snapshot's: set at rest on a client, its crew stayed 60 m behind
-			local crewed = d.boat and ((e.userCounter or 0) > 0 or (e.driverT and e.driverT.entity) or (e.gunnerT and e.gunnerT.entity));
+			local crewed = d.boat and CoopCrewed(e);
 			if (crewed or (d.boat and not still)) then
 				d.s, d.sx = nil, nil; -- not resent (every 10 s) to a sailing boat's old rest place
 			elseif ((still and not sent) or (not still and not d.boat and _time - d.born >= 5 and _time - d.t >= 1)) then

@@ -978,7 +978,7 @@ ClientStuff.ServerCommandTable["PPOS"] = function(String, tk)
 			if (pickup) then e:EnablePhysics(0); end
 			e:SetPos({x = tonumber(tk[i + 1]) or 0, y = tonumber(tk[i + 2]) or 0, z = tonumber(tk[i + 3]) or 0});
 			e:SetAngles({x = tonumber(tk[i + 4]) or 0, y = tonumber(tk[i + 5]) or 0, z = tonumber(tk[i + 6]) or 0});
-			local boat = e.classname == "Boat" or e.classname == "InflatableBoat" or e.classname == "BoatPatrol";
+			local boat = e.driverT; -- a vehicle: a boat, the glider, the buggy (COOP gamerules COOP_REST_CLASSES)
 			if (not pickup and not boat) then e:AwakePhysics(0); end -- a boat floats; asleep, it did not follow its crew
 		end
 		i = i + 7;
