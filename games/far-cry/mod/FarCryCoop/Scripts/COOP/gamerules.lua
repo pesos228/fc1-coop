@@ -2304,6 +2304,30 @@ function CoopHudSync(server_slot)
 		end
 	end
 	if (Hud and Hud.COOP_Radar) then server_slot:SendCommand("MHUD radar "..Hud.COOP_Radar); end
+	CoopRadarSendTags(server_slot);
+end
+
+-- An enemy a player tagged with the binoculars, on everyone's radar (COOP Radar.lua: the player's
+-- client says "RTAG <id>", the host's own calls this with own). As the stock tracker does on the
+-- machine that tagged (MoTrackLayer:DrawOverlay), the enemy's AI is told it is watched: for a
+-- client's tag only here, the host's did it.
+COOP_RadarTags = {} -- entity id -> the entity, tagged; the file runs again with each map
+function CoopRadarTag(id, own)
+	local e = System:GetEntity(tonumber(id) or 0);
+	if (not e or not e.ai or e.COOP_Tag) then return; end
+	e.COOP_Tag = 1;
+	e.bShowOnRadar = 1;
+	COOP_RadarTags[e.id] = e;
+	if (not own) then AI:Signal(0, 1, "YOU_ARE_BEING_WATCHED", e.id); end
+	Server:BroadcastCommand("RTAG "..e.id);
+end
+-- the tags of this map, to a player who came
+function CoopRadarSendTags(slot)
+	local list = {};
+	for id, e in COOP_RadarTags do
+		if (System:GetEntity(id) == e and e.COOP_Tag) then tinsert(list, tostring(id)); else COOP_RadarTags[id] = nil; end
+	end
+	CoopSendPacked("RTAG", list, slot);
 end
 
 -- The mod's version (COOP Version.lua): every client says its own (COOPVER, COOP ClientStuff) and
@@ -2359,7 +2383,8 @@ function GameRules:OnClientCmd(server_slot, cmd)
 	elseif (tk[1] == "CALLVOTE") then CoopCallVote(server_slot, tk);
 	elseif (tk[1] == "CASTVOTE") then CoopCastVote(server_slot, tonumber(tk[2]));
 	elseif (tk[1] == "ADMIN") then CoopAdminCmd(server_slot, tk);
-	elseif (tk[1] == "SEEN") then CoopWakeSeen(tk); end
+	elseif (tk[1] == "SEEN") then CoopWakeSeen(tk);
+	elseif (tk[1] == "RTAG") then CoopRadarTag(tk[2]); end
 end
 
 function CoopClientHit(server_slot, tk)

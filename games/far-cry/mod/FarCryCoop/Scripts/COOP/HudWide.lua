@@ -67,12 +67,18 @@ function CoopHudWideGroup(m)
 			end
 		end
 		COOP_HUDWIDE_LIFT = lift;
-		local res = {};
-		call(%m, {self, a, b, c, d; n = 5}, "x", function(msg) %res.failed = 1; %res.err = msg; end);
+		-- failed only if the call gives nothing back: the handler is also called for errors inside it
+		-- the engine caught itself (it stands in for _ERRORMESSAGE while the call runs)
+		local ok = call(function(f, s, a, b, c, d) f(s, a, b, c, d); return 1; end, {%m, self, a, b, c, d; n = 6}, "x", CoopHudWideError);
 		COOP_HUDWIDE_LIFT = nil;
 		for i, f in saved do calls[i][1][calls[i][2]] = f; end
-		if (res.failed) then error("coop hudwide: "..tostring(res.err)); end
+		if (not ok) then CoopHudWideError("the stock HUD failed"); end
 	end
+end
+function CoopHudWideError(msg)
+	if (COOP_HudWideErr) then return; end
+	COOP_HudWideErr = 1;
+	System:LogAlways("coop: hudwide error: "..tostring(msg));
 end
 -- hook hud's methods; again whenever one was set anew (the HUD's scripts loaded again)
 function CoopHudWideHook(hud)
