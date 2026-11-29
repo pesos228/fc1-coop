@@ -788,6 +788,67 @@ static __declspec(naked) void hWarn(void)
 	}
 }
 
+// FIX 19: the radar's size on wide screens (owner, 2026-11-29: on 21:9 it took too much of the
+// screen). CXGame::DrawRadar (0x330d033d, thiscall, 8 arguments, ret 0x20; GameRadar.cpp) draws
+// every part of the radar with IRenderer::Draw2dImage (vtable +0xb8) in the 800x600 screen
+// stretched over the window and keeps it round with fScaleY = width / height * 0.75 from
+// IRenderer::GetViewport (+0x44): 130 wide is 16% of the window's width, so 22% of its height on
+// 4:3, 29% on 16:9, 39% on 21:9, and its bottom went under the screen's. While it draws, the two
+// slots of the renderer (m_pRenderer, CXGame +0x680) are swapped: GetViewport says the width of a
+// 4:3 window of that height (fScaleY 1) and Draw2dImage divides x and the width by
+// k = width / height * 0.75. The radar is then as big against the height and as far from the left
+// edge as on 4:3, and fits. coop_hudwide 0, or none (not COOP's game), keeps the original (read as DrawRadar reads
+// hud_fadeamount: ISystem +0x60 GetIConsole, IConsole +0x50 GetCVar, ICVar +0x08 GetFVal). Lua
+// learns of it from "#COOP_AsiRadar=1" (COOP HudWide.lua then narrows the radar's frame the same
+// way instead of lifting it).
+typedef void(__fastcall *Draw2dFn)(void *, void *, float, float, float, float, int, float, float, float, float, float, float, float, float, float, float);
+typedef void(__fastcall *ViewportFn)(void *, void *, int *, int *, int *, int *);
+static Draw2dFn oDraw2d;
+static ViewportFn oViewport;
+static float g_radarK = 1;
+static int g_radarHooked;
+static void __fastcall hDraw2d(void *r, void *edx, float x, float y, float w, float h, int tex, float s0, float t0, float s1,
+                               float t1, float ang, float cr, float cg, float cb, float ca, float z)
+{
+	oDraw2d(r, edx, x / g_radarK, y, w / g_radarK, h, tex, s0, t0, s1, t1, ang, cr, cg, cb, ca, z);
+}
+static void __fastcall hViewport(void *r, void *edx, int *px, int *py, int *w, int *h)
+{
+	oViewport(r, edx, px, py, w, h);
+	if (*h > 0)
+		*w = *h * 4 / 3;
+}
+static void(__fastcall *oRadar)(void *, void *, float, float, float, float, float, void *, void *, char *);
+static void __fastcall hRadar(BYTE *game, void *edx, float x, float y, float w, float h, float range, void *tex, void *ents, char *obj)
+{
+	void *r = *(void **)(game + 0x680), *sys = *(void **)(game + 0x24), *con, *cv;
+	void **vt;
+	int px = 0, py = 0, vw = 0, vh = 0;
+	DWORD old;
+	con = sys ? ((void *(__fastcall *)(void *, void *))VFN(sys, 0x60))(sys, 0) : 0;
+	cv = con ? ((void *(__fastcall *)(void *, void *, const char *, int))VFN(con, 0x50))(con, 0, "coop_hudwide", 1) : 0;
+	if (r)
+		((ViewportFn)VFN(r, 0x44))(r, 0, &px, &py, &vw, &vh);
+	// no coop_hudwide: not COOP's game (its HUD scripts create it), the original radar
+	if (!r || !cv || vh <= 0 || vw * 3 <= vh * 4 || ((float(__fastcall *)(void *, void *))VFN(cv, 0x08))(cv, 0) == 0.0f) {
+		oRadar(game, edx, x, y, w, h, range, tex, ents, obj);
+		return;
+	}
+	g_radarK = (float)vw / (float)vh * 0.75f;
+	vt = *(void ***)r;
+	VirtualProtect(vt + 0x44 / 4, 0xb8 - 0x44 + 4, 0x04, &old); // PAGE_READWRITE
+	if (vt[0x44 / 4] != (void *)hViewport) // ours still there (never so far): keep the originals
+		oViewport = (ViewportFn)vt[0x44 / 4];
+	if (vt[0xb8 / 4] != (void *)hDraw2d)
+		oDraw2d = (Draw2dFn)vt[0xb8 / 4];
+	vt[0x44 / 4] = (void *)hViewport;
+	vt[0xb8 / 4] = (void *)hDraw2d;
+	oRadar(game, edx, x, y, w, h, range, tex, ents, obj);
+	vt[0x44 / 4] = (void *)oViewport;
+	vt[0xb8 / 4] = (void *)oDraw2d;
+	VirtualProtect(vt + 0x44 / 4, 0xb8 - 0x44 + 4, old, &old);
+}
+
 // ---- inline hook: copy whole prologue instructions to a trampoline, jump to the hook ----
 static int hook(BYTE *p, int len, const BYTE *expect, void *fn, void **orig, const char *name)
 {
@@ -1122,6 +1183,8 @@ static void seekTick(BYTE *game)
 		args[0] = (void *)GetCurrentProcessId();
 		wvsprintfA(line, "#COOP_AsiPid=%u", (va_list)args);
 		((void(__fastcall *)(void *, void *, const char *, int, int))VFN(con, 0x80))(con, 0, line, 0, 1);
+		if (g_radarHooked) // FIX 19
+			((void(__fastcall *)(void *, void *, const char *, int, int))VFN(con, 0x80))(con, 0, "#COOP_AsiRadar=1", 0, 1);
 		g_pidSent = 1;
 	}
 	if ((int)(g_fwdUntil - GetTickCount()) > 0)
@@ -1417,6 +1480,8 @@ static DWORD __stdcall worker(void *unused)
 	hook(CG(0x33080227), 5, ts, hTs, (void **)&oTs, "CXClient::OnServerMsgTimeStamp");
 	hook(CG(0x330816ef), 6, ue, hUe, (void **)&oUe, "CXClient::OnServerMsgUpdateEntity");
 	hook(CG(0x3307019e), 8, gw, hWarn, &oWarn, "GameWarning");
+	if (!g_server) // FIX 19: no HUD on the dedicated server
+		g_radarHooked = hook(CG(0x330d033d), 5, eh, hRadar, (void **)&oRadar, "CXGame::DrawRadar");
 	{
 		static const BYTE pc[] = {0x56, 0x57, 0x8b, 0xf1, 0x33, 0xff}; // push esi; push edi; mov esi,ecx; xor edi,edi
 		static const BYTE pf[] = {0xd9, 0x81, 0x24, 0x01, 0x00, 0x00}; // fld dword ptr [ecx+124h]
