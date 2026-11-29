@@ -1,42 +1,59 @@
-# Training, listen host alone: on wide screens the radar is on the screen. CryGame draws the radar
-# 130 wide and 130 * (width / height) * 0.75 high around y 531 of the HUD's 800x600 screen (SDK
-# GameRadar.cpp): on 16:9 its bottom and the objective arrow on its rim went under the screen's
-# bottom, on 21:9 more (owner's playtest 2026-11-24, item 15). COOP HudWide.lua lifts the radar
-# and what stands around it until it fits; the rest of the HUD stays. Here: the radar box as the
-# game gets it (COOP_HudWideRadar: x y w h), and the stealth meter's left bracket (stock 3, 516)
-# as the HUD's quad renderer gets it.
+# Training, listen host alone: the radar on wide screens. CryGame draws the radar 130 wide in the
+# HUD's 800x600 screen stretched over the window and 130 * (width / height) * 0.75 high around y 531
+# (SDK GameRadar.cpp): on 16:9 its bottom and the objective arrow on its rim went under the
+# screen's bottom, on 21:9 more, and it took 39% of the screen's height against 22% on 4:3
+# (owner's playtest 2026-11-24, item 15; owner 2026-11-29).
+# - With the ASI (FIX 19, COOP_AsiRadar): CryGame draws it as on 4:3 (x and widths / k,
+#   k = width / height * 0.75); COOP HudWide.lua narrows the stealth meter's brackets around it the
+#   same way and lifts nothing.
+# - Without it (COOP_AsiRadar nil): the radar and the brackets go up until the radar fits.
+# Here: the radar box as the game gets it (COOP_HudWideRadar: x y w h), COOP_RadarBoxK, and the
+# stealth meter's left bracket (stock 3, 516) as the HUD's quad renderer gets it. What CryGame
+# draws is not seen from Lua: screenshots in docs/findings.md (2026-11-29).
 # Run from the repo root: tools/bin/harness.exe test tests/hud-wide.txt
-# 21:9 (1680x720): lifted 531 + 65 * 1.75 + 2 - 600 = 46.75
+# 21:9 (1680x720): k = 1.75
 up -mode host -map training -clients 0 -w 1680 -h 720 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=1;#CoopMap("training")
 wait server players>=1 -t 60s
 sleep 30s
 lua server COOP_God=1
-lua server local r=COOP_HudWideRadar System:LogAlways(format("T radar 21:9 %.1f %.1f %.1f %.1f", r[1], r[2], r[3], r[4]))
-expect server floor(COOP_HudWideRadar[2] * 10 + 0.5) => 4333
+expect-netlog server hooked.CXGame::DrawRadar 5s
+expect server tostring(COOP_AsiRadar) => 1
+lua server local r=COOP_HudWideRadar System:LogAlways(format("T radar 21:9 %.1f %.1f %.1f %.1f k %s", r[1], r[2], r[3], r[4], tostring(COOP_RadarBoxK)))
+expect server floor(COOP_HudWideRadar[2] + 0.5) => 480
 expect server floor(COOP_HudWideRadar[1] + 0.5) => 15
-expect server floor(COOP_HudWideRadar[3] + 0.5) => 104
-# the bracket: a spy under the lift on the renderer, the meter drawn once by hand
-lua server local r=Hud.rend local o=r.PushQuad COOP_T_Spy=o r.PushQuad=function(...) if (arg[2]==3) then COOP_T_Y=arg[3] end if (arg[2]==3.25) then COOP_T_Y2=arg[3] end return call(%o, arg) end
-lua server COOP_T_Y=nil COOP_T_Dic=System.DrawImageColor Hud.DisplayControl.fBlinkUpdateRadar=0 Hud:DrawStealthMeter(0, 567)
-expect server floor(COOP_T_Y * 100 + 0.5) => 46925
+expect server floor(COOP_RadarBoxK * 100 + 0.5) => 175
+# the bracket: a spy under the move on the renderer (the left bracket is the only quad at y 516
+# with x under 4), the meter drawn once by hand
+lua server local r=Hud.rend local o=r.PushQuad COOP_T_Spy=o r.PushQuad=function(...) if (arg[3]==516 and arg[2]<4) then COOP_T_X=arg[2] end if (arg[3]==517.25) then COOP_T_X2=arg[2] end return call(%o, arg) end
+lua server COOP_T_X=nil COOP_T_Dic=System.DrawImageColor Hud.DisplayControl.fBlinkUpdateRadar=0 Hud:DrawStealthMeter(0, 567)
+expect server floor(COOP_T_X * 1000 + 0.5) => 1714
 # the draw calls are the game's again after it
 expect server tostring(System.DrawImageColor == COOP_T_Dic) => 1
 # a quad drawn outside the group stays
-lua server COOP_T_Y2=nil Hud.rend:PushQuad(3.25, 516, 1, 1, Hud.txi.shape_stealth_left, 1, 1, 1, 0)
-expect server floor(COOP_T_Y2 + 0.5) => 516
+lua server COOP_T_X2=nil Hud.rend:PushQuad(3, 517.25, 1, 1, Hud.txi.shape_stealth_left, 1, 1, 1, 0)
+expect server floor(COOP_T_X2 * 100 + 0.5) => 300
 lua server Hud.rend.PushQuad=COOP_T_Spy
+# without the ASI's part: lifted, 531 + 65 * 1.75 + 2 - 600 = 46.75
+lua server COOP_AsiRadar=nil
+sleep 2s
+expect server floor(COOP_HudWideRadar[2] * 10 + 0.5) => 4333
+expect server tostring(COOP_RadarBoxK) => nil
+lua server COOP_AsiRadar=1
 # switched off: as the original game
 lua server setglobal("coop_hudwide", "0")
 sleep 2s
 expect server floor(COOP_HudWideRadar[2] + 0.5) => 480
+expect server tostring(COOP_RadarBoxK) => nil
 lua server setglobal("coop_hudwide", "1")
+expect server tostring(COOP_RadarErr or COOP_HudWideErr) => nil
 expect-no-events
 down
-# 16:9 (1280x720): lifted 531 + 65 * 1.333 + 2 - 600 = 19.67
+# 16:9 (1280x720): k = 1.333
 up -mode host -map training -clients 0 -w 1280 -h 720 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=1;#CoopMap("training")
 wait server players>=1 -t 60s
 sleep 30s
-lua server local r=COOP_HudWideRadar System:LogAlways(format("T radar 16:9 %.1f %.1f %.1f %.1f", r[1], r[2], r[3], r[4]))
-expect server floor(COOP_HudWideRadar[2] * 10 + 0.5) => 4603
+lua server local r=COOP_HudWideRadar System:LogAlways(format("T radar 16:9 %.1f %.1f %.1f %.1f k %s", r[1], r[2], r[3], r[4], tostring(COOP_RadarBoxK)))
+expect server floor(COOP_HudWideRadar[2] + 0.5) => 480
+expect server floor(COOP_RadarBoxK * 1000 + 0.5) => 1333
 expect-no-events
 down
