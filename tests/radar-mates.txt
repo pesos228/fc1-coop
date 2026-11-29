@@ -1,0 +1,56 @@
+# Training, host + 2 clients: the radar in co-op (owner's playtest 2026-11-24, docs/ideas.md; COOP
+# Radar.lua). The stock Hud:DrawRadar, in a multiplayer game with no teams, keeps only what the
+# binoculars' motion tracker tagged on this machine: the other players were never on it, and an
+# enemy was on the radar of the one who tagged it only.
+# - the other players are on everyone's radar, in their colour (0.35, 0.65, 1);
+# - an enemy client1 tags (the stock tracker's own code, MoTrackLayer:DrawOverlay, with a made-up
+#   entry for AI 503 ~100 m off; the indoor radar range set to the outdoor one, 200) is on the
+#   host's and client2's radar, and on client2's again after it left and came back.
+# Run from the repo root: tools/bin/harness.exe test tests/radar-mates.txt
+up -mode host -map training -clients 2 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=3;#CoopMap("training")
+wait server players>=3 -t 60s
+wait client1 players>=3 -t 150s
+wait client2 players>=3 -t 150s
+sleep 20s
+lua server COOP_God=1
+# the start is indoors (radar range 50) and AI 503 ~100 m off: the indoor range as outdoors
+lua server setglobal("g_RadarRangeIndoor", 200)
+lua client1 setglobal("g_RadarRangeIndoor", 200)
+lua client2 setglobal("g_RadarRangeIndoor", 200)
+lua server local p=_localplayer:GetPos() local k=0 for i,s in Server:GetServerSlotMap() do local P=System:GetEntity(s:GetPlayerId()) if (P and P~=_localplayer) then k=k+4 P:SetPos({x=p.x+k,y=p.y,z=p.z+1}) end end
+sleep 5s
+# the other players on the radar as the HUD drew it last: in their colour
+lua server function T_Mates() local n=0 for i,P in Hud.tblPlayers do local e=P.pEntity if (e.type=="Player" and not e.ai and e~=_localplayer and P.Color and P.Color.b==1 and P.Color.r<0.4) then n=n+1 end end return n end function T_On(id) for i,P in Hud.tblPlayers do if (P.pEntity.id==id) then return 1 end end return 0 end
+lua client1 function T_Mates() local n=0 for i,P in Hud.tblPlayers do local e=P.pEntity if (e.type=="Player" and not e.ai and e~=_localplayer and P.Color and P.Color.b==1 and P.Color.r<0.4) then n=n+1 end end return n end function T_On(id) for i,P in Hud.tblPlayers do if (P.pEntity.id==id) then return 1 end end return 0 end
+lua client2 function T_Mates() local n=0 for i,P in Hud.tblPlayers do local e=P.pEntity if (e.type=="Player" and not e.ai and e~=_localplayer and P.Color and P.Color.b==1 and P.Color.r<0.4) then n=n+1 end end return n end function T_On(id) for i,P in Hud.tblPlayers do if (P.pEntity.id==id) then return 1 end end return 0 end
+expect server T_Mates() => 2
+expect client1 T_Mates() => 2
+expect client2 T_Mates() => 2
+# untagged: on nobody's radar
+expect server T_On(503) => 0
+expect client2 T_On(503) => 0
+# client1 tags AI 503
+lua client1 MoTrackLayer.CurrEntities={{id=503, Fade=11, Position={x=400, y=300}}} MoTrackLayer:DrawOverlay()
+sleep 3s
+expect server System:GetEntity(503).COOP_Tag => 1
+expect server T_On(503) => 1
+expect client2 T_On(503) => 1
+expect client1 T_On(503) => 1
+# client2 leaves and comes back: the tag comes with the HUD's sync
+lua client2 Game:Disconnect()
+wait server players<=2 -t 30s
+join client2 #Game:Connect("127.0.0.1",1,1)
+wait server players>=3 -t 120s
+wait client2 players>=3 -t 150s
+sleep 15s
+lua server local p=_localplayer:GetPos() for i,s in Server:GetServerSlotMap() do local P=System:GetEntity(s:GetPlayerId()) if (P and P~=_localplayer) then P:SetPos({x=p.x+6,y=p.y+2,z=p.z+1}) end end
+sleep 3s
+lua client2 function T_On(id) for i,P in Hud.tblPlayers do if (P.pEntity.id==id) then return 1 end end return 0 end
+expect client2 T_On(503) => 1
+expect client2 System:GetEntity(503).COOP_Tag => 1
+# no Lua error while the HUD drew (COOP Radar.lua, HudWide.lua log one)
+expect server tostring(COOP_RadarErr or COOP_HudWideErr) => nil
+expect client1 tostring(COOP_RadarErr or COOP_HudWideErr) => nil
+expect client2 tostring(COOP_RadarErr or COOP_HudWideErr) => nil
+expect-no-events
+down
