@@ -1,0 +1,39 @@
+# Training, host + 1 client: a player farther off than the radar shows gets an arrow toward them on
+# the radar's rim (owner, 2026-11-29; COOP Radar.lua CoopRadarArrows), inside the objective's
+# arrow (radius 52) so the two do not cover each other. COOP_RadarArrowsDrawn: entity id ->
+# {right, down} of each arrow drawn in the last frame (the radar turns with the player: ahead is up),
+# checked here doubled and rounded.
+# Run from the repo root: tools/bin/harness.exe test tests/radar-arrows.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 150s
+sleep 20s
+lua server COOP_God=1
+lua server function T_Mate() for i,s in Server:GetServerSlotMap() do local P=System:GetEntity(s:GetPlayerId()) if (P and P~=_localplayer) then return P end end end
+# T_Put(ahead, right): client1's player that far ahead of / right of the host, 30 up (it falls)
+lua server function T_Put(f, r) local p=new(_localplayer:GetPos()) local d=new(_localplayer:GetDirectionVector()) local l=sqrt(d.x*d.x+d.y*d.y) d.x=d.x/l d.y=d.y/l T_Mate():SetPos({x=p.x+d.x*f+d.y*r, y=p.y+d.y*f-d.x*r, z=p.z+30}) end
+lua server function T_Arrow() local a=COOP_RadarArrowsDrawn and COOP_RadarArrowsDrawn[T_Mate().id] if (not a) then return "none" end return format("%d %d", floor(a[1]*2+0.5), floor(a[2]*2+0.5)) end
+# near: on the radar itself, no arrow
+lua server T_Put(5, 0)
+sleep 2s
+expect server T_Arrow() => none
+# 400 m ahead: up
+lua server T_Put(400, 0)
+sleep 1s
+expect server T_Arrow() => 0 -2
+# 400 m to the right: right
+lua server T_Put(0, 400)
+sleep 1s
+expect server T_Arrow() => 2 0
+# 400 m behind: down
+lua server T_Put(-400, 0)
+sleep 1s
+expect server T_Arrow() => 0 2
+# and the host far off on client1's radar
+lua client1 function T_Any() for id,a in (COOP_RadarArrowsDrawn or {}) do return 1 end return 0 end
+expect client1 T_Any() => 1
+lua server T_Put(5, 0)
+expect server tostring(COOP_RadarErr or COOP_HudWideErr) => nil
+expect client1 tostring(COOP_RadarErr or COOP_HudWideErr) => nil
+expect-no-events
+down
