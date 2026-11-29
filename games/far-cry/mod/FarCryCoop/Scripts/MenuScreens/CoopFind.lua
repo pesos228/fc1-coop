@@ -71,13 +71,7 @@ UI.PageCoopFind =
 			hscrollbar = { skin = UI.skins.HScrollBar, },
 
 			OnInit = function(Sender)
-				Sender:ClearColumns();
-				Sender:AddColumn("@Name", 220, UIALIGN_LEFT, UI.szListViewOddColor, "0 0 0 0");
-				Sender:AddColumn("@PWD", 20, UIALIGN_CENTER, UI.szListViewEvenColor, "0 0 0 0", nil, nil, 0, 0, 1);
-				Sender:AddColumn("@Players", 55, UIALIGN_CENTER, UI.szListViewOddColor, "0 0 0 0", nil, nil, 1);
-				Sender:AddColumn("@Map", 95, UIALIGN_CENTER, UI.szListViewEvenColor, "0 0 0 64");
-				Sender:AddColumn("Difficulty", 100, UIALIGN_CENTER, UI.szListViewOddColor, "0 0 0 0");
-				Sender:AddColumn("@Ping", 50, UIALIGN_CENTER, UI.szListViewEvenColor, "0 0 0 64", nil, nil, 1);
+				UI.PageCoopFind.Columns(Sender, nil);
 				Sender:AddImageList(UI.skins.ServerTypeIcon);
 			end,
 
@@ -366,6 +360,22 @@ UI.PageCoopFind =
 
 	-- what passes the filters, into the list; text: the box to show over it (nil: none, or "no game
 	-- matches" when the filters hide everything)
+	-- The columns fill the list (owner 2026-11-29: an empty strip right of Ping): 578 wide inside its
+	-- border, 558 once there are more rows than it shows and the 20 wide scroll bar comes, else the
+	-- columns would not fit and a scroll bar across would come too.
+	ROWS_SHOWN = 10,
+	Columns = function(list, narrow)
+		local w = narrow and {228, 20, 58, 100, 102, 50} or {232, 20, 60, 104, 106, 56};
+		list:ClearColumns();
+		list:AddColumn("@Name", w[1], UIALIGN_LEFT, UI.szListViewOddColor, "0 0 0 0");
+		list:AddColumn("@PWD", w[2], UIALIGN_CENTER, UI.szListViewEvenColor, "0 0 0 0", nil, nil, 0, 0, 1);
+		list:AddColumn("@Players", w[3], UIALIGN_CENTER, UI.szListViewOddColor, "0 0 0 0", nil, nil, 1);
+		list:AddColumn("@Map", w[4], UIALIGN_CENTER, UI.szListViewEvenColor, "0 0 0 64");
+		list:AddColumn("Difficulty", w[5], UIALIGN_CENTER, UI.szListViewOddColor, "0 0 0 0");
+		list:AddColumn("@Ping", w[6], UIALIGN_CENTER, UI.szListViewEvenColor, "0 0 0 64", nil, nil, 1);
+		UI.PageCoopFind.Narrow = narrow;
+	end,
+
 	Show = function(text)
 		local Page = UI.PageCoopFind;
 		local GUI = Page.GUI;
@@ -375,14 +385,23 @@ UI.PageCoopFind =
 		diff = diff and diff > 1 and diff - 2;
 		local notFull = GUI.NotFull:GetChecked();
 		local noPassword = GUI.NoPassword:GetChecked();
-		GUI.GameList:Clear();
-		Page.Games = {};
-		local shown, total = 0, 0;
+		local match, n = {}, 0;
 		for i = 1, getn(Page.Rows) do -- by index: tinsert keeps a count in Rows.n
 			local r = Page.Rows[i];
-			total = total + 1;
 			if ((not map or r.Map == map) and (not diff or r.Diff == diff) and
 			    (not notFull or r.Limit == 0 or r.Players < r.Limit) and (not noPassword or r.Password ~= 1)) then
+				n = n + 1;
+				match[n] = r;
+			end
+		end
+		local narrow = (n > Page.ROWS_SHOWN) and 1 or nil;
+		if (narrow ~= Page.Narrow) then Page.Columns(GUI.GameList, narrow); end
+		GUI.GameList:Clear();
+		Page.Games = {};
+		local shown, total = 0, getn(Page.Rows);
+		for i = 1, n do
+			local r = match[i];
+			do
 				local item = GUI.GameList:AddItem(r.Name, "", r.Players.."/"..r.Limit, (r.Up == 1) and r.Map or r.Map.." (starting)",
 					r.Diff and UI.PageCoop.Difficulty[r.Diff + 1] or "", r.Ping and tostring(r.Ping) or "");
 				if (r.Password == 1) then
