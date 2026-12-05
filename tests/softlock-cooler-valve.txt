@@ -1,0 +1,56 @@
+# Cooler, listen host + 2 clients: turning the flood valve (ProximityTrigger36, use button) must not
+# lock anybody out of the tank hall. The valve raises the water and sends ForceClose to the hall's
+# doors 51, 84 and 85: stock AutomaticDoor sets bLocked, closed for good. In single player you are at
+# the valve, in the hall; in coop the others, outside door 51 (by the checkpoint before it), could
+# not get in any more, and the way off the map is past the hall (found 2026-12-06, docs/findings.md:
+# a client walked from 322,1014.6 into the hall up to y 1039.4, after the valve it stopped at 1021.2).
+# Now it is a gate (COOP_GATES, COOP gamerules), as the Regulator computer: the valve works only with
+# more than half of the living players in the zone marked on the walkway along the north wall; then
+# the others are brought to spots by the railing there and the zone's centre is the respawn point.
+# Walking: the server's teleport watch (COOP_TeleWatch) pulls a client back for a few seconds after
+# CoopMovePlayer, so a client waits before Harness:Fwd.
+# Run from the repo root: tools/bin/harness.exe test tests/softlock-cooler-valve.txt
+up -mode host -map cooler -clients 2 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=3;#CoopMap("cooler")
+wait server players>=3 -t 60s
+wait client1 players>=3 -t 150s
+wait client2 players>=3 -t 150s
+# no deaths, and away from the start spot at once: there the mutants' rockets killed all three
+# (runs/20261206-022228), and a client even with this on (one frame's hits are more than its
+# health: runs/20261206-022840, -023111); tests/cooler-start.txt has two players
+lua server COOP_God=1
+# client2 waits outside door 51, the host at the valve, client1 by client2
+lua server CoopMovePlayer(Harness:Player("client2"), {x=322,y=1014.6,z=34.3}, {x=0,y=0,z=180})
+lua server CoopMovePlayer(Harness:Player("client1"), {x=320,y=1012,z=34.3}, {x=0,y=0,z=180})
+lua server CoopMovePlayer(_localplayer, {x=317.25,y=1075.0,z=34.5}, {x=0,y=0,z=180})
+# past the map start
+sleep 30s
+lua server T_V=System:GetEntityByName("ProximityTrigger36") T_D51=System:GetEntityByName("AutomaticDoor51") T_D51:Event_Activate()
+lua server function T_P(n) local p=Harness:Player(n):GetPos() return format("%.1f %.1f %.1f",p.x,p.y,p.z) end
+# on the walkway by the railing, where the others are brought (1, else the position)
+lua server function T_Walk(n) local p=Harness:Player(n):GetPos() if p.x > 310.5 and p.x < 333.5 and p.y > 1073.3 and p.y < 1075.7 and abs(p.z-34) < 0.6 then return 1 end return T_P(n) end
+# the host turns the valve alone
+expect server (Harness:Player("client2"):GetPos().y < 1022) and 1 or T_P("client2") => 1
+expect server Harness:Use() => ok
+sleep 4s
+# one of three: nothing happens, door 51 still opens
+expect server T_V.bTriggered => 0
+expect server T_D51.bLocked => 0
+# client1 walks into the hall through door 51 (control: the door works), then stands on the walkway
+lua server CoopMovePlayer(Harness:Player("client1"), {x=322,y=1014.6,z=34.3}, {x=0,y=0,z=180})
+sleep 8s
+expect client1 Harness:Fwd(5000) => ok
+sleep 7s
+expect server (Harness:Player("client1"):GetPos().y > 1030) and 1 or T_P("client1") => 1
+lua server CoopMovePlayer(Harness:Player("client1"), {x=320,y=1074.5,z=34.3})
+sleep 8s
+expect server (Harness:Player("client2"):GetPos().y < 1022) and 1 or T_P("client2") => 1
+# two of three: the valve works, door 51 is locked, client2 (outside) is brought to the walkway
+expect server Harness:Use() => ok
+sleep 4s
+expect server T_V.bTriggered => 1
+expect server T_D51.bLocked => 1
+sleep 4s
+expect server T_Walk("client2") => 1
+expect server (_LastCheckPPos.y > 1073) and 1 or _LastCheckPPos.y => 1
+expect-no-events
+down
