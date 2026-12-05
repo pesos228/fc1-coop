@@ -465,6 +465,48 @@ function CoopDist2(a, b) return (a.x-b.x)*(a.x-b.x) + (a.y-b.y)*(a.y-b.y) + (a.z
 -- was gone at t=147 (tests/vehicle-abandoned.txt). VC:CreateVehicle gives each vehicle its own
 -- reference to VC.Event_Abandoned, so the level's vehicles are changed one by one.
 function CoopNoAbandoned() end
+-- A copy of a settings table, tables in it copied too
+function CoopCopyTable(t)
+	if (type(t) ~= "table") then return t; end
+	local c = {};
+	for k, v in t do c[k] = CoopCopyTable(v); end
+	return c;
+end
+-- A spot keeps the settings of the level's vehicle that stood there (its own Properties and
+-- PropertiesInstance: the patrol boats differ in health, damage taken, rockets, lights), and a new
+-- vehicle there gets them, not the class defaults (owner, 2026-12-05: "именно та, что была на
+-- карте"; tests/vehicle-copy-props.txt). Server:SpawnEntity takes Properties with the description
+-- (SDK ScriptObjectServer.cpp; the table is used as it is, so a copy each time) and sets them
+-- before the vehicle starts; PropertiesInstance it does not take, so it is set right after (the AI
+-- registration at the spawn keeps the class one: these vehicles start empty). A client is sent the
+-- class only: "VPROP <id> <level vehicle>" has it copy the settings from its own copy of the level
+-- vehicle (COOP ClientStuff), again for a player who joins later (CoopHudSync).
+COOP_VProp = {} -- copy id -> the level vehicle's id; this file runs on every map load
+function CoopSpawnLike(class, spot, pos)
+	local cid = spot.props and Game:GetEntityClassIDByClassName(class);
+	local g;
+	if (cid) then
+		g = Server:SpawnEntity({classid = cid, properties = CoopCopyTable(spot.props), pos = pos});
+	else
+		g = Server:SpawnEntity(class, pos);
+	end
+	if (not g) then return; end
+	if (spot.propsi) then g.PropertiesInstance = CoopCopyTable(spot.propsi); end
+	if (spot.src) then
+		COOP_VProp[g.id] = spot.src;
+		Server:BroadcastCommand("VPROP "..g.id.." "..spot.src);
+	end
+	return g;
+end
+function CoopSendVProps(server_slot)
+	for id, src in COOP_VProp do
+		if (System:GetEntity(id) and System:GetEntity(src)) then
+			server_slot:SendCommand("VPROP "..id.." "..src);
+		else
+			COOP_VProp[id] = nil;
+		end
+	end
+end
 function CoopVehicleCopies()
 	if (VC and VC.Event_Abandoned ~= CoopNoAbandoned) then VC.Event_Abandoned = CoopNoAbandoned; end
 	local cars = {};
@@ -489,7 +531,8 @@ function CoopVehicleCopies()
 				if (st == "Dead" and not e.COOP_DeadAt) then e.COOP_DeadAt = _time; end
 				if (ai) then e.COOP_HadAI = 1; end
 				if (not e.COOP_Start and used == 0 and not dead and not e.COOP_HadAI and not kept) then
-					e.COOP_Start = {pos = new(e:GetPos()), ang = new(e:GetAngles())};
+					e.COOP_Start = {pos = new(e:GetPos()), ang = new(e:GetAngles()), src = e.id,
+						props = CoopCopyTable(e.Properties), propsi = CoopCopyTable(e.PropertiesInstance)};
 				end
 				-- GetPos returns one shared table: copied
 				cars[getn(cars) + 1] = {e = e, p = new(e:GetPos()), free = ((dead or kept) and 0) or (getn(seats) - used), ai = ai, dead = dead, st = st};
@@ -531,7 +574,7 @@ function CoopVehicleCopies()
 			elseif (free == 0 and clear and waiting and mine < getn(players)) then
 				-- the position goes with the spawn: a SetPos after it did not reach the clients (they saw
 				-- the copy at 0,0: an empty vehicle sends no updates)
-				local g = Server:SpawnEntity(class, s);
+				local g = CoopSpawnLike(class, spot, s);
 				if (not g) then System:LogAlways("coop: could not spawn a "..class); return; end
 				g:SetAngles(spot.ang);
 				g:EnableSave(0);
@@ -572,7 +615,8 @@ function CoopWrapAddPlayer()
 					local p = self:GetPos();
 					local x, y, z = p.x, p.y, p.z; -- GetPos and GetAngles share one table
 					local a = self:GetAngles();
-					COOP_StartBoat = {e = self, pos = {x = x, y = y, z = z}, ang = {x = a.x, y = a.y, z = a.z}, t = _time, given = {}, seat = {}};
+					COOP_StartBoat = {e = self, pos = {x = x, y = y, z = z}, ang = {x = a.x, y = a.y, z = a.z}, t = _time, given = {}, seat = {},
+						src = self.id, props = CoopCopyTable(self.Properties), propsi = CoopCopyTable(self.PropertiesInstance)};
 					COOP_StartBoat.given[d.id] = 1;
 					CoopMonEvent("S", "start boat "..self:GetName());
 				end
@@ -667,11 +711,11 @@ function CoopStartBoats()
 				return;
 			end
 			local ang = {x = s.ang.x, y = s.ang.y, z = s.ang.z};
-			local g = Server:SpawnEntity("InflatableBoat", c);
+			local g = CoopSpawnLike("InflatableBoat", s, c); -- like the host's boat
 			if (not g) then System:LogAlways("coop: could not spawn a start boat"); return; end
 			g:SetAngles(ang);
 			g:EnableSave(0);
-			g.COOP_Start = {pos = new(c), ang = ang};
+			g.COOP_Start = {pos = new(c), ang = ang, src = s.src, props = s.props, propsi = s.propsi};
 			COOP_Drops[g.id] = {born = _time, t = _time, boat = 1, x = c.x, y = c.y, z = c.z};
 			taken[getn(taken) + 1] = c;
 			s.given[P.id] = 1;
@@ -2471,6 +2515,7 @@ function CoopHudSync(server_slot)
 	call(CoopSendAttach, {server_slot}, "x", function(msg) System:LogAlways("coop: attach sync error: "..tostring(msg)); end);
 	CoopSendAllHP(server_slot);
 	CoopSendSeats(server_slot);
+	CoopSendVProps(server_slot);
 	COOP_DropResend = {_time + 2, _time + 5, _time + 15};
 	server_slot:SendCommand("MHUD flash ");
 	for i, o in (Hud and Hud.objectives or {}) do

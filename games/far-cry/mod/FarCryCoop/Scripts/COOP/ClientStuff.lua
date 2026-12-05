@@ -276,6 +276,30 @@ ClientStuff.ServerCommandTable["PAIN"] = function(String, tk)
 	if (not Sound:IsPlaying(e.painSound)) then e.painSound = BasicPlayer.PlayOneSound(e, e.painSounds, 70); end
 end
 
+-- A vehicle the server made like the level's one at its spot (COOP gamerules CoopSpawnLike):
+-- "VPROP <id> <level vehicle id>". The spawn brought the class only, so the settings come from this
+-- side's copy of the level vehicle, and what the start took from the class is set again: a boat
+-- with no rockets (Boat:InitClient), its gunner's weapon (Boat:InitWeapon, bUseRL: the server has
+-- the level's rockets; review 2026-12-05), the lights (VC OnReset). Once per vehicle.
+function CoopCopyTable(t)
+	if (type(t) ~= "table") then return t; end
+	local c = {};
+	for k, v in t do c[k] = CoopCopyTable(v); end
+	return c;
+end
+ClientStuff.ServerCommandTable["VPROP"] = function(String, tk)
+	if (Game:IsServer()) then return; end
+	local e, src = System:GetEntity(tonumber(tk[2]) or 0), System:GetEntity(tonumber(tk[3]) or 0);
+	if (not (e and src and src.Properties) or e.COOP_VProp == src.id) then return; end
+	e.COOP_VProp = src.id;
+	e.Properties = CoopCopyTable(src.Properties);
+	if (src.PropertiesInstance) then e.PropertiesInstance = CoopCopyTable(src.PropertiesInstance); end
+	if (e.Properties.bHasRockets == 0) then e.ammoRL = 0; end
+	if (e.InitWeapon and e.Properties.bUseRL) then e:InitWeapon(); end -- a boat's gunner: rockets or a machine gun
+	if (e.cnt and e.cnt.EnableLights and e.Properties.bLightsOn) then e.cnt:EnableLights(e.Properties.bLightsOn); end
+	CoopMonEvent("C", "vprop "..e:GetName().." from "..src:GetName());
+end
+
 -- The server dropped a player from a vehicle (COOP gamerules CoopWrapReleaseUser). The paraglider
 -- has no client OnUnBind, so without this the client kept gliding where the server had no
 -- paraglider. Vehicles that do have OnUnBind already let go: their seat is empty by now.
