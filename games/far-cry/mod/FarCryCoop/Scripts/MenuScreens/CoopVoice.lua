@@ -17,6 +17,7 @@ for i = 0, 9 do COOP_VOICE_KEYS[tostring(i)] = 48 + i; end
 for i = 97, 122 do COOP_VOICE_KEYS[strchar(i)] = i - 32; end
 
 COOP_VoiceKey = COOP_VoiceKey or "k"
+COOP_VoiceVolume = COOP_VoiceVolume or 100 -- the others' voices, in % (0-200: coop_voice volume)
 do -- COOP_VoiceKey="..." once the player chose one (no file: no "unable to open" error)
 	local f = openfile("Mods/FarCryCoop/voice.lua", "r");
 	if (f) then
@@ -28,6 +29,10 @@ end
 function CoopVoiceApply()
 	local vk = COOP_VOICE_KEYS[strlower(tostring(COOP_VoiceKey))];
 	if (vk) then System:ExecuteCommand("coop_voice key vk"..vk); end
+	System:ExecuteCommand("coop_voice volume "..CoopVoiceVolume());
+end
+function CoopVoiceVolume()
+	return max(0, min(200, floor(tonumber(COOP_VoiceVolume) or 100)));
 end
 function CoopVoiceSave()
 	local f = openfile("Mods/FarCryCoop/voice.lua", "w");
@@ -35,7 +40,7 @@ function CoopVoiceSave()
 		System:LogAlways("coop: voice chat: cannot write Mods/FarCryCoop/voice.lua");
 		return;
 	end
-	write(f, format("COOP_VoiceKey=\"%s\"\n", tostring(COOP_VoiceKey)));
+	write(f, format("COOP_VoiceKey=\"%s\"\nCOOP_VoiceVolume=%d\n", tostring(COOP_VoiceKey), CoopVoiceVolume()));
 	closefile(f);
 end
 CoopVoiceApply();
@@ -48,6 +53,40 @@ COOP_VOICE_ACTION = {desc = "Voice chat (push to talk)", configurable = 1, coop_
 function CoopVoicePatchMenus()
 	CoopVoicePatchChat();
 	CoopVoicePatchControls();
+	CoopVoicePatchSound();
+end
+-- Options > Sound: the voice chat volume under the game's two (owner, 2026-12-05), 0-200 %,
+-- 100 in the middle; kept with the key. tests/voice-volume.txt
+function CoopVoicePatchSound()
+	local P = UI.PageOptionsSound;
+	if (not P or not P.GUI or P.GUI.coop_voicevol) then return; end
+	P.GUI.coop_voicevoltext = UI:CreateObjectFromTable("coop_voicevoltext", {
+		skin = UI.skins.Label,
+		left = 492, top = 388, width = 112,
+		text = "Voice Chat",
+	}, "SoundOptions");
+	P.GUI.coop_voicevol = UI:CreateObjectFromTable("coop_voicevol", {
+		skin = UI.skins.HScrollBar,
+		left = 612, top = 388, width = 158, height = 24,
+		tabstop = 12,
+		OnChanged = function(Sender)
+			local v = floor((tonumber(Sender:GetValue()) or 0) * 200 + 0.5);
+			if (v ~= CoopVoiceVolume()) then
+				COOP_VoiceVolume = v;
+				CoopVoiceApply();
+				CoopVoiceSave();
+			end
+		end,
+	}, "SoundOptions");
+	CoopVoiceSoundShow();
+	local act = P.GUI.OnActivate;
+	if (act) then
+		P.GUI.OnActivate = function(Sender) %act(Sender); CoopVoiceSoundShow(); end
+	end
+end
+function CoopVoiceSoundShow()
+	local G = UI.PageOptionsSound and UI.PageOptionsSound.GUI;
+	if (G and G.coop_voicevol) then G.coop_voicevol:SetValue(CoopVoiceVolume() / 200); end
 end
 -- while the chat line is open, a K typed there does not talk (the ASI reads the key itself)
 function CoopVoicePatchChat()
