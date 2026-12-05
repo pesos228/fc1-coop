@@ -1,0 +1,37 @@
+# After a map loads the players are in the game, not in the Esc menu. The engine opens the menu
+# after every level load in multiplayer (SDK XClient.cpp OnXContextSetup: GotoMenu when
+# IsMultiplayer), so each map change and each join left everyone in the menu to click "Return to
+# game" (owner, 2026-12-05: "вместо игры сразу меню Escape, надо нажимать постоянно"). The harness
+# hides the menu after the first load only (supervisor waitLevel), so the map change and the
+# reconnect are what is checked here. Esc must still open the menu afterwards.
+# Run from the repo root: tools/bin/harness.exe test tests/menu-after-load.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 90s
+wait client1 players>=2 -t 240s
+sleep 5s
+lua server COOP_God=1
+# the mission end asks for the next map; the gamerules load it with the client kept
+lua server COOP_PendingMap="carrier"
+wait server level=carrier -t 180s
+wait server players>=2 -t 120s
+wait client1 level=carrier -t 180s
+wait client1 players>=2 -t 120s
+sleep 10s
+expect server Game:IsInMenu() and 1 or 0 => 0
+expect client1 Game:IsInMenu() and 1 or 0 => 0
+# the joined player drops and comes back on the same map
+cmd client1 reconnect
+sleep 5s
+wait client1 players>=2 -t 120s
+sleep 10s
+expect client1 Game:IsInMenu() and 1 or 0 => 0
+expect server Game:IsInMenu() and 1 or 0 => 0
+# Esc (the "Switch" message) still opens the menu and closes it again
+lua client1 Game:SendMessage("Switch")
+sleep 2s
+expect client1 Game:IsInMenu() and 1 or 0 => 1
+lua client1 Game:SendMessage("Switch")
+sleep 2s
+expect client1 Game:IsInMenu() and 1 or 0 => 0
+expect-no-events
+down
