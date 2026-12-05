@@ -1,0 +1,27 @@
+# The voice chat volume in Options > Sound (owner, 2026-12-05; docs/ideas.md "громкость в
+# Options -> Sound"). Before: only the console (coop_voice volume <0-200>), nothing kept it. A
+# slider under Music Quality, 0-200 % with 100 in the middle: it sets the ASI's volume and is kept
+# in Mods/FarCryCoop/voice.lua with the voice key (the harness puts the player's file back).
+# Run from the repo root: tools/bin/harness.exe test tests/voice-volume.txt
+up -mode host -map training -clients 0 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=1;#CoopMap("training")
+wait server players>=1 -t 90s
+sleep 5s
+# the slider is on the page, at 100 % (the middle) by default
+expect server UI.PageOptionsSound.GUI.coop_voicevol and 1 or 0 => 1
+expect server floor(UI.PageOptionsSound.GUI.coop_voicevol:GetValue() * 200 + 0.5) => 100
+# the player moves it to three quarters: 150 %
+lua server local w=UI.PageOptionsSound.GUI.coop_voicevol w:SetValue(0.75) w.OnChanged(w)
+expect server COOP_VoiceVolume => 150
+expect-netlog server volume.150% 10s
+# kept with the key: read back from the file
+lua server COOP_VoiceVolume=nil COOP_VoiceKey=nil Script:LoadScript("Mods/FarCryCoop/voice.lua")
+expect server COOP_VoiceVolume => 150
+expect server COOP_VoiceKey => k
+# the page shows it when opened again
+lua server Game:SendMessage("Switch")
+sleep 1s
+lua server GotoPage("SoundOptions")
+sleep 1s
+expect server floor(UI.PageOptionsSound.GUI.coop_voicevol:GetValue() * 200 + 0.5) => 150
+expect-no-events
+down
