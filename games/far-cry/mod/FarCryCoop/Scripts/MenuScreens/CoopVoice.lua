@@ -55,19 +55,31 @@ function CoopVoicePatchMenus()
 	CoopVoicePatchControls();
 	CoopVoicePatchSound();
 end
--- Options > Sound: the voice chat volume under the game's two (owner, 2026-12-05), 0-200 %,
--- 100 in the middle; kept with the key. tests/voice-volume.txt
+-- Options > Sound: the voice chat volume, a third slider like the game's two (owner,
+-- 2026-12-05/06), 0-200 %, 100 in the middle; kept with the key. The game's sliders were 48
+-- apart (176, 224) with Speaker Setup at 262: the three go 36 apart from 156 and Speaker Setup
+-- moves down to 264, above the box at 300. tests/voice-volume.txt
 function CoopVoicePatchSound()
 	local P = UI.PageOptionsSound;
 	if (not P or not P.GUI or P.GUI.coop_voicevol) then return; end
+	local G = P.GUI;
+	if (G.soundfxvolume and G.soundfxvolumetext and G.musicvolume and G.musicvolumetext
+		and G.speakersetup and G.speakersetuptext) then
+		G.soundfxvolumetext:SetRect("200,156,112,28");
+		G.soundfxvolume:SetRect("320,156,322,24");
+		G.musicvolumetext:SetRect("200,192,112,28");
+		G.musicvolume:SetRect("320,192,322,24");
+		G.speakersetuptext:SetRect("355,264,112,28");
+		G.speakersetup:SetRect("475,264,166,28");
+	end
 	P.GUI.coop_voicevoltext = UI:CreateObjectFromTable("coop_voicevoltext", {
 		skin = UI.skins.Label,
-		left = 492, top = 388, width = 112,
+		left = 200, top = 228, width = 112,
 		text = "Voice Chat",
 	}, "SoundOptions");
 	P.GUI.coop_voicevol = UI:CreateObjectFromTable("coop_voicevol", {
 		skin = UI.skins.HScrollBar,
-		left = 612, top = 388, width = 158, height = 24,
+		left = 320, top = 228, width = 322, height = 24,
 		tabstop = 12,
 		OnChanged = function(Sender)
 			local v = floor((tonumber(Sender:GetValue()) or 0) * 200 + 0.5);
