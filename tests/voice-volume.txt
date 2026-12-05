@@ -3,7 +3,7 @@
 # slider under Music Quality, 0-200 % with 100 in the middle: it sets the ASI's volume and is kept
 # in Mods/FarCryCoop/voice.lua with the voice key (the harness puts the player's file back).
 # Run from the repo root: tools/bin/harness.exe test tests/voice-volume.txt
-up -mode host -map training -clients 0 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=1;#CoopMap("training")
+up -mode host -map training -clients 0 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -steamloop -start #COOP_ExpectPlayers=1;#CoopMap("training")
 wait server players>=1 -t 90s
 sleep 5s
 # the slider is on the page, at 100 % (the middle) by default

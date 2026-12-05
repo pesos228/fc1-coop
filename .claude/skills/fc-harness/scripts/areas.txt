@@ -14,6 +14,6 @@ ai: sleepers-binoculars merc-lines merc-line-stop merc-cries ai-job-objects ai-h
 chapter1: chapter1
 chapter2: chapter2
 steam: steam-loop voice-relay proxy-install menu-create menu-lobby menu-lobby-private menu-name menu-find
-menu: ingame-menu fov menu-create menu-load menu-player menu-relaunch menu-lobby menu-lobby-private menu-name menu-password menu-find menu-find-lan steam-loop wait-players menu-after-load
-voice: voice-relay steam-loop menu-player
+menu: ingame-menu fov menu-create menu-load menu-player menu-relaunch menu-lobby menu-lobby-private menu-name menu-password menu-find menu-find-lan steam-loop wait-players menu-after-load voice-volume
+voice: voice-relay steam-loop menu-player voice-volume
 view: fov view-distance view-distance-far hud-wide radar-mates radar-arrows radar-tags-save
