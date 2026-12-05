@@ -1,0 +1,26 @@
+# Training, listen host + 1 client: a vehicle a player got out of stays where it was left. In
+# multiplayer VehicleCommon hides an empty vehicle 120 s after its last user got out
+# (VC:ReleaseUser sets fAbandonedTime, VC:UpdateServerCommonT calls Event_Abandoned, the Abandoned
+# state does Hide(1)), and nothing in the campaign brings it back. 2026-12-05: Buggy5 left at
+# t=17 was in state Abandoned at t=147, gone for good.
+# Run from the repo root: tools/bin/harness.exe test tests/vehicle-abandoned.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 90s
+wait client1 players>=2 -t 240s
+sleep 25s
+lua server COOP_God=1
+lua server T_B=System:GetEntityByName("Buggy0") T_S=new(T_B:GetPos()) CoopMovePlayer(_localplayer,{x=T_S.x+3,y=T_S.y,z=T_S.z+1})
+sleep 3s
+lua server local t=VC.GetAvailablePosition(T_B,_localplayer) t.entity=_localplayer VC.AddUserT(T_B,t)
+sleep 3s
+expect server _localplayer.theVehicle and _localplayer.theVehicle:GetName() or "none" => Buggy0
+# out again, the way the use key lets a driver out
+lua server VC.ReleaseUser(T_B,T_B.driverT)
+sleep 3s
+expect server _localplayer.theVehicle and _localplayer.theVehicle:GetName() or "none" => none
+expect server T_B:GetState() => Alive
+sleep 130s
+expect server T_B:GetState() => Alive
+expect client1 System:GetEntityByName("Buggy0"):GetState() => Alive
+expect-no-events
+down

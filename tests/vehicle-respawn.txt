@@ -1,0 +1,48 @@
+# Training, listen host + 1 client: a player on foot at a vehicle's start spot gets a new empty one
+# there when none of that kind with a free seat stands there, however the old one went: driven off
+# by someone else (the enemies take the camp's Humvee), or destroyed elsewhere. Owner's request
+# 2026-12-05 ("vehicles for everyone"). Before: CoopVehicleCopies (COOP gamerules) copied only
+# Buggy, Boat, InflatableBoat and Paraglider, and only after a player drove one off.
+# Run from the repo root: tools/bin/harness.exe test tests/vehicle-respawn.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 90s
+wait client1 players>=2 -t 240s
+sleep 25s
+lua server COOP_God=1
+lua server function T_Near(c,s,r) local n=0 for i,e in System:GetEntities() do if e.classname==c and e:GetState()~="Dead" then local p=e:GetPos() if (p.x-s.x)*(p.x-s.x)+(p.y-s.y)*(p.y-s.y)<r*r then n=n+1 end end end return n end
+lua client1 function T_Near(c,s,r) local n=0 for i,e in System:GetEntities() do if e.classname==c and e:GetState()~="Dead" then local p=e:GetPos() if (p.x-s.x)*(p.x-s.x)+(p.y-s.y)*(p.y-s.y)<r*r then n=n+1 end end end return n end
+lua server function T_N(c) local n=0 for i,e in System:GetEntities() do if e.classname==c then n=n+1 end end return n end
+lua client1 function T_N(c) local n=0 for i,e in System:GetEntities() do if e.classname==c then n=n+1 end end return n end
+lua server T_NH=T_N("FWDVehicle") T_NB=T_N("Buggy")
+# 1. The camp's Humvee: the client on foot by it; it goes 40 m off with nobody of the players in it
+lua server T_H=System:GetEntityByName("Humvee2") T_S=new(T_H:GetPos()) CoopMovePlayer(Harness:RemotePlayer(),{x=T_S.x+8,y=T_S.y,z=T_S.z+1})
+lua client1 T_S={x=710,y=720}
+sleep 4s
+expect server T_N("FWDVehicle")-T_NH => 0
+lua server T_H:SetPos({x=T_S.x,y=T_S.y+40,z=T_S.z+1})
+sleep 6s
+expect server T_Near("FWDVehicle",T_S,3) => 1
+expect server T_N("FWDVehicle")-T_NH => 1
+expect client1 T_Near("FWDVehicle",T_S,3) => 1
+# one free at the spot is enough: no more come
+sleep 5s
+expect server T_N("FWDVehicle")-T_NH => 1
+# 2. Buggy0 in the camp, destroyed away from its spot: first it goes 40 m off (a copy comes, one per
+# player), then the copy goes too (two from this spot now: none comes), then Buggy0 burns (one
+# left: a copy comes again)
+lua server T_B=System:GetEntityByName("Buggy0") T_SB=new(T_B:GetPos()) CoopMovePlayer(Harness:RemotePlayer(),{x=T_SB.x+8,y=T_SB.y,z=T_SB.z+1})
+sleep 4s
+lua server T_B:SetPos({x=T_SB.x+40,y=T_SB.y,z=T_SB.z+1})
+sleep 6s
+expect server T_N("Buggy")-T_NB => 1
+lua server for i,e in System:GetEntities() do if e.classname=="Buggy" and e~=T_B then local p=e:GetPos() if (p.x-T_SB.x)*(p.x-T_SB.x)+(p.y-T_SB.y)*(p.y-T_SB.y)<9 then T_C=e end end end T_C:SetPos({x=T_SB.x-40,y=T_SB.y,z=T_SB.z+1})
+sleep 6s
+expect server T_N("Buggy")-T_NB => 1
+expect server T_Near("Buggy",T_SB,6) => 0
+lua server VC.KillSelf(T_B)
+sleep 6s
+expect server T_B:GetState() => Dead
+expect server T_Near("Buggy",T_SB,3) => 1
+expect server T_N("Buggy")-T_NB => 2
+expect-no-events
+down
