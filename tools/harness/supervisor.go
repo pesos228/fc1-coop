@@ -18,8 +18,9 @@ import (
 // Mods/FarCryCoop/prefs.lua: the menu's player settings (tests/menu-player.txt writes it).
 // Mods/FarCryCoop/view.lua: field of view and view distance from Options > Game (tests/fov.txt).
 // Mods/FarCryCoop/bans.lua, votekeys.lua: the host's bans and the vote keys (tests/votes.txt).
+// Mods/FarCryCoop/voice.lua: the voice chat key and volume (tests/voice-volume.txt).
 var cfgFiles = []string{"system.cfg", "game.cfg", "SystemCfgOverride.cfg", "Mods/FarCryCoop/prefs.lua", "Mods/FarCryCoop/view.lua",
-	"Mods/FarCryCoop/bans.lua", "Mods/FarCryCoop/votekeys.lua"}
+	"Mods/FarCryCoop/bans.lua", "Mods/FarCryCoop/votekeys.lua", "Mods/FarCryCoop/voice.lua"}
 
 type supervisor struct {
 	run    *Run
