@@ -1,0 +1,49 @@
+# Training, host + 1 client: an enemy tagged with the binoculars stays tagged through a co-op save
+# and load, on everyone's radar, as single player keeps it (BasicPlayer OnSave writes
+# bShowOnRadar). Before: the tag was not in the save, after the host's load it was gone for all
+# (findings 2026-11-29, "Радар в коопе"; owner, 2026-12-05: "очень обязательно").
+# Run from the repo root: tools/bin/harness.exe test tests/radar-tags-save.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 90s
+wait client1 players>=2 -t 240s
+sleep 15s
+lua server COOP_God=1
+# client1 tags AI 503 with the stock tracker's own code (as tests/radar-mates.txt)
+lua client1 MoTrackLayer.CurrEntities={{id=503, Fade=11, Position={x=400, y=300}}} MoTrackLayer:DrawOverlay()
+sleep 3s
+expect server System:GetEntity(503).COOP_Tag => 1
+expect client1 System:GetEntity(503).COOP_Tag => 1
+# an untagged one (T_U: the level AI with the smallest id but 503) stays untagged after the load
+lua server function T_U() local u for i,e in System:GetEntities() do if e.ai and e.id~=503 and e.id<32768 and (not u or e.id<u) then u=e.id end end return u end
+lua client1 function T_U() local u for i,e in System:GetEntities() do if e.ai and e.id~=503 and e.id<32768 and (not u or e.id<u) then u=e.id end end return u end
+expect server T_U() and 1 or 0 => 1
+expect server System:GetEntity(T_U()).COOP_Tag or 0 => 0
+lua server CoopSave("tagtest")
+expect-log server saved.tagtest:.2.players
+lua server CoopLoad("tagtest")
+expect-log server loaded.tagtest:.2.players 180s
+wait server players>=2 -t 120s
+wait client1 players>=2 -t 240s
+sleep 15s
+lua server COOP_God=1
+expect server System:GetEntity(503).COOP_Tag or 0 => 1
+expect server System:GetEntity(503).bShowOnRadar or 0 => 1
+expect client1 System:GetEntity(503).COOP_Tag or 0 => 1
+expect client1 System:GetEntity(503).bShowOnRadar or 0 => 1
+expect server System:GetEntity(T_U()).COOP_Tag or 0 => 0
+expect client1 System:GetEntity(T_U()).COOP_Tag or 0 => 0
+expect-no-events
+down
+
+# A server started from that save: the client joins and gets the tag too
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopLoad("tagtest")
+wait server players>=2 -t 90s
+wait client1 players>=2 -t 240s
+expect-log server loaded.tagtest 40s
+sleep 15s
+expect server System:GetEntity(503).COOP_Tag or 0 => 1
+expect client1 System:GetEntity(503).COOP_Tag or 0 => 1
+expect-no-events
+# the save is in the game's install: remove it, and forget it (the shutdown writes the progress into the last save)
+lua server COOP_LastSave=nil remove("Mods/FarCryCoop/save_tagtest.lua")
+down
