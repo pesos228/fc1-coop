@@ -30,5 +30,15 @@ expect client2 _localplayer.theVehicle and _localplayer.theVehicle:GetName() ~= 
 # side by side, not one in another
 lua server function T_Gap(a,b) local p=a.theVehicle:GetPos() local px,py=p.x,p.y local q=b.theVehicle:GetPos() return sqrt((px-q.x)*(px-q.x)+(py-q.y)*(py-q.y)) end
 expect server T_Gap(_localplayer,Harness:Player("client1"))>3 and T_Gap(_localplayer,Harness:Player("client2"))>3 and T_Gap(Harness:Player("client1"),Harness:Player("client2"))>3 and 1 or 0 => 1
+# each boat is the level's Zodiac0 with its own settings (health, damage taken), not the class
+# defaults (owner, 2026-12-05: "именно та, что была на карте")
+lua server function T_D(a,b) if type(a)~="table" or type(b)~="table" then if a~=b then return 1 end return 0 end local n=0 for k,v in a do n=n+T_D(v,b[k]) end for k,v in b do if a[k]==nil then n=n+1 end end return n end
+lua client1 function T_D(a,b) if type(a)~="table" or type(b)~="table" then if a~=b then return 1 end return 0 end local n=0 for k,v in a do n=n+T_D(v,b[k]) end for k,v in b do if a[k]==nil then n=n+1 end end return n end
+lua server T_Z=System:GetEntityByName("Zodiac0")
+lua client1 T_Z=System:GetEntityByName("Zodiac0")
+expect server T_D(T_Z.Properties,InflatableBoat.Properties)>0 and 1 or 0 => 1
+expect server T_D(Harness:Player("client1").theVehicle.Properties,T_Z.Properties) => 0
+expect server T_D(Harness:Player("client2").theVehicle.Properties,T_Z.Properties) => 0
+expect client1 T_D(_localplayer.theVehicle.Properties,T_Z.Properties) => 0
 expect-no-events
 down

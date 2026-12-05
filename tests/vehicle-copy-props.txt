@@ -1,0 +1,44 @@
+# Training, listen host + 1 client: a new vehicle at a spot is the one the level had there, with that
+# instance's own settings (Properties, PropertiesInstance), not the class defaults. Owner's request
+# 2026-12-05 ("чтобы спаунилась именно та, что была на карте"). Before: the copy was spawned by class
+# name only (Server:SpawnEntity(class, pos)) and took the class tables.
+# Run from the repo root: tools/bin/harness.exe test tests/vehicle-copy-props.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 90s
+wait client1 players>=2 -t 240s
+sleep 25s
+lua server COOP_God=1
+# T_D: how many leaf values differ between two tables (0: the same settings)
+lua server function T_D(a,b) if type(a)~="table" or type(b)~="table" then if a~=b then return 1 end return 0 end local n=0 for k,v in a do n=n+T_D(v,b[k]) end for k,v in b do if a[k]==nil then n=n+1 end end return n end
+lua client1 function T_D(a,b) if type(a)~="table" or type(b)~="table" then if a~=b then return 1 end return 0 end local n=0 for k,v in a do n=n+T_D(v,b[k]) end for k,v in b do if a[k]==nil then n=n+1 end end return n end
+# T_Copy: the vehicle of class c within 3 m of s other than o
+lua server function T_Copy(c,s,o) for i,e in System:GetEntities() do if e.classname==c and e~=o then local p=e:GetPos() if (p.x-s.x)*(p.x-s.x)+(p.y-s.y)*(p.y-s.y)<9 then return e end end end end
+lua client1 function T_Copy(c,s,o) for i,e in System:GetEntities() do if e.classname==c and e~=o then local p=e:GetPos() if (p.x-s.x)*(p.x-s.x)+(p.y-s.y)*(p.y-s.y)<9 then return e end end end end
+# the camp's Humvee has settings of its own (path, speed, health and so on)
+lua server T_H=System:GetEntityByName("Humvee2") T_S=new(T_H:GetPos())
+lua client1 T_H=System:GetEntityByName("Humvee2") T_S=new(T_H:GetPos())
+expect server T_D(T_H.Properties,FWDVehicle.Properties)>0 and 1 or 0 => 1
+expect client1 T_D(T_H.Properties,FWDVehicle.Properties)>0 and 1 or 0 => 1
+# it goes 40 m off with the client on foot by its spot: a new one comes there
+lua server CoopMovePlayer(Harness:RemotePlayer(),{x=T_S.x+8,y=T_S.y,z=T_S.z+1})
+sleep 4s
+lua server T_H:SetPos({x=T_S.x,y=T_S.y+40,z=T_S.z+1})
+expect-log server vehicle.copy.*FWDVehicle.*Humvee2 15s
+sleep 2s
+lua server T_C=T_Copy("FWDVehicle",T_S,T_H)
+lua client1 T_C=T_Copy("FWDVehicle",T_S,T_H)
+expect server T_C and 1 or 0 => 1
+expect client1 T_C and 1 or 0 => 1
+# the new one has Humvee2's settings, in tables of its own
+expect server T_D(T_C.Properties,T_H.Properties) => 0
+expect server T_D(T_C.PropertiesInstance,T_H.PropertiesInstance) => 0
+expect server T_C.Properties==T_H.Properties and 1 or 0 => 0
+expect client1 T_D(T_C.Properties,T_H.Properties) => 0
+expect client1 T_D(T_C.PropertiesInstance,T_H.PropertiesInstance) => 0
+expect client1 T_C.Properties==T_H.Properties and 1 or 0 => 0
+# and it still drives: the client gets in at the wheel
+lua server local P=Harness:Player("client1") local t=VC.GetAvailablePosition(T_C,P) t.entity=P VC.AddUserT(T_C,t)
+sleep 2s
+expect server T_C.driverT.entity==Harness:Player("client1") and 1 or 0 => 1
+expect client1 _localplayer.theVehicle==T_C and 1 or 0 => 1
+down
