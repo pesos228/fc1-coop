@@ -10,7 +10,13 @@ sleep 30s
 lua server COOP_God=1
 lua server function T_N() local n=0 for i,e in System:GetEntities() do if e.classname=="InflatableBoat" then n=n+1 end end return n end
 lua client1 function T_N() local n=0 for i,e in System:GetEntities() do if e.classname=="InflatableBoat" then n=n+1 end end return n end
+# the client's own start boat (tests/start-boats.txt) out of the way: this is about the level's
+# boat and its copies
+expect server T_N() => 2
+lua server local v=Harness:RemotePlayer().theVehicle VC.EveryoneOutForce(v) Server:RemoveEntity(v.id)
+sleep 3s
 expect server T_N() => 1
+expect client1 T_N() => 1
 # both in the boat and gone: nobody left on the shore, no copy
 lua server local b=System:GetEntityByName("Zodiac0") local p=new(b:GetPos()) CoopMovePlayer(_localplayer, {x=p.x+2,y=p.y,z=p.z+1}) CoopMovePlayer(Harness:RemotePlayer(), {x=p.x-2,y=p.y,z=p.z+1}) T_B=b T_S=p
 sleep 3s

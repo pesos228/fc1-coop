@@ -1,0 +1,46 @@
+# Carrier, listen host + 1 client: the Zodiac hanging on chains at the end is a copy spot like any
+# other (owner, 2026-12-05: "a boat should spawn there too"). Once the level's boat has been dropped
+# and driven off, a player still on the upper deck gets a new one: it comes at the chains' spot and
+# falls to the water, whole. While the dropped boat still lies below the chains, none comes (it
+# would fall on it).
+# Run from the repo root: tools/bin/harness.exe test tests/carrier-boat-copy.txt
+up -mode host -map carrier -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("carrier")
+wait server players>=2 -t 120s
+wait client1 players>=2 -t 180s
+sleep 20s
+lua server COOP_God=1
+lua server function T_N() local n=0 for i,e in System:GetEntities() do if e.classname=="InflatableBoat" then n=n+1 end end return n end
+lua client1 function T_N() local n=0 for i,e in System:GetEntities() do if e.classname=="InflatableBoat" then n=n+1 end end return n end
+lua server function T_Copy() for i,e in System:GetEntities() do if e.classname=="InflatableBoat" and e:GetName()~="Zodiac0" then return e end end return nil end
+lua client1 function T_Copy() for i,e in System:GetEntities() do if e.classname=="InflatableBoat" and e:GetName()~="Zodiac0" then return e end end return nil end
+expect server T_N() => 1
+# the host on the upper deck by the chains (Message_TheEnd's spot), the client by the water
+lua server CoopMovePlayer(_localplayer, {x=1289.76,y=949.94,z=44.5})
+sleep 3s
+# the chains broken and the boat put on the water, as in tests/carrier-boat-finish.txt
+lua server local P=Harness:Player("client1") for i,n in {"ChainSwing13","ChainSwing14"} do local c=System:GetEntityByName(n) local p=c:GetPos() c:OnDamage({shooter=P, pos={x=p.x,y=p.y,z=p.z}, dir={x=0,y=0,z=-1}, impact_force_mul=1}) end
+sleep 2s
+lua server System:GetEntityByName("Zodiac0"):SetPos({x=1286,y=944,z=16.5})
+sleep 6s
+expect server System:GetEntityByName("Zodiac0"):GetPos().z < 20 and 1 or 0 => 1
+# below the chains: no copy
+expect server T_N() => 1
+# the client at the wheel and away
+lua server CoopMovePlayer(Harness:Player("client1"), {x=1286.0,y=946.5,z=16.5})
+sleep 3s
+lua server local b=System:GetEntityByName("Zodiac0") local P=Harness:Player("client1") local t=VC.GetAvailablePosition(b,P) t.entity=P VC.AddUserT(b,t)
+sleep 3s
+expect client1 _localplayer.theVehicle and _localplayer.theVehicle:GetName() or "none" => Zodiac0
+lua server System:GetEntityByName("Zodiac0"):SetPos({x=1250,y=990,z=16.5})
+expect-log server vehicle.copy.*InflatableBoat 10s
+sleep 10s
+expect server T_N() => 2
+expect server T_Copy():GetPos().z < 20 and 1 or 0 => 1
+expect server T_Copy():GetState() => Alive
+expect client1 T_N() => 2
+expect client1 T_Copy():GetPos().z < 20 and 1 or 0 => 1
+# one per player: no third
+sleep 5s
+expect server T_N() => 2
+expect-no-events
+down

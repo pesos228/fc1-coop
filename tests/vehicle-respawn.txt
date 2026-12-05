@@ -3,14 +3,16 @@
 # by someone else (the enemies take the camp's Humvee), or destroyed elsewhere. Owner's request
 # 2026-12-05 ("vehicles for everyone"). Before: CoopVehicleCopies (COOP gamerules) copied only
 # Buggy, Boat, InflatableBoat and Paraglider, and only after a player drove one off.
+# A wreck at the spot itself is hidden first (owner's decision 2026-11-19: a destroyed vehicle
+# comes back at its spot).
 # Run from the repo root: tools/bin/harness.exe test tests/vehicle-respawn.txt
 up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
 wait server players>=2 -t 90s
 wait client1 players>=2 -t 240s
 sleep 25s
 lua server COOP_God=1
-lua server function T_Near(c,s,r) local n=0 for i,e in System:GetEntities() do if e.classname==c and e:GetState()~="Dead" then local p=e:GetPos() if (p.x-s.x)*(p.x-s.x)+(p.y-s.y)*(p.y-s.y)<r*r then n=n+1 end end end return n end
-lua client1 function T_Near(c,s,r) local n=0 for i,e in System:GetEntities() do if e.classname==c and e:GetState()~="Dead" then local p=e:GetPos() if (p.x-s.x)*(p.x-s.x)+(p.y-s.y)*(p.y-s.y)<r*r then n=n+1 end end end return n end
+lua server function T_Near(c,s,r) local n=0 for i,e in System:GetEntities() do local st=e:GetState() if e.classname==c and st~="Dead" and st~="Abandoned" then local p=e:GetPos() if (p.x-s.x)*(p.x-s.x)+(p.y-s.y)*(p.y-s.y)<r*r then n=n+1 end end end return n end
+lua client1 function T_Near(c,s,r) local n=0 for i,e in System:GetEntities() do local st=e:GetState() if e.classname==c and st~="Dead" and st~="Abandoned" then local p=e:GetPos() if (p.x-s.x)*(p.x-s.x)+(p.y-s.y)*(p.y-s.y)<r*r then n=n+1 end end end return n end
 lua server function T_N(c) local n=0 for i,e in System:GetEntities() do if e.classname==c then n=n+1 end end return n end
 lua client1 function T_N(c) local n=0 for i,e in System:GetEntities() do if e.classname==c then n=n+1 end end return n end
 lua server T_NH=T_N("FWDVehicle") T_NB=T_N("Buggy")
@@ -44,5 +46,24 @@ sleep 6s
 expect server T_B:GetState() => Dead
 expect server T_Near("Buggy",T_SB,3) => 1
 expect server T_N("Buggy")-T_NB => 2
+# 3. Buggy5 destroyed at its spot: its wreck is hidden (3 s after) and a new one comes there
+lua server T_W=System:GetEntityByName("Buggy5") T_SW=new(T_W:GetPos()) CoopMovePlayer(Harness:RemotePlayer(),{x=T_SW.x+10,y=T_SW.y,z=T_SW.z+1})
+lua client1 T_SW={x=671,y=594}
+sleep 4s
+expect server T_Near("Buggy",T_SW,3) => 1
+lua server VC.KillSelf(T_W)
+sleep 1s
+expect server T_W:GetState() => Dead
+expect server T_Near("Buggy",T_SW,3) => 0
+expect-log server vehicle.wreck.Buggy5.hidden 15s
+expect-log server vehicle.copy.*Buggy.*Buggy5 5s
+sleep 5s
+expect server T_W:GetState() => Abandoned
+expect server T_Near("Buggy",T_SW,3) => 1
+# whole: not hurt by the blast of the one before
+lua server for i,e in System:GetEntities() do if e.classname=="Buggy" and e~=T_W then local p=e:GetPos() if (p.x-T_SW.x)*(p.x-T_SW.x)+(p.y-T_SW.y)*(p.y-T_SW.y)<9 then T_NW=e end end end
+expect server T_NW.fEngineHealth => 100
+expect client1 System:GetEntityByName("Buggy5"):GetState() => Abandoned
+expect client1 T_Near("Buggy",T_SW,3) => 1
 expect-no-events
 down
