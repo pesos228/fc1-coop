@@ -2769,7 +2769,9 @@ function CoopSave(name)
 			save.present[e.id] = 1;
 			if (e.ai and e.cnt and e.cnt.health and e.cnt.health > 0) then
 				local p, a = e:GetPos(), e:GetAngles();
-				save.ai[e.id] = {x = p.x, y = p.y, z = p.z, a = a.z, h = e.cnt.health};
+				-- t: tagged with the binoculars, on everyone's radar (CoopRadarTag), as single player's
+				-- save keeps bShowOnRadar (BasicPlayer OnSave)
+				save.ai[e.id] = {x = p.x, y = p.y, z = p.z, a = a.z, h = e.cnt.health, t = e.COOP_Tag and 1 or nil};
 			elseif (COOP_SAVE_CLASSES[e.classname] and e.OnSave) then
 				local stm = CoopStm();
 				e:OnSave(stm);
@@ -2906,6 +2908,7 @@ function CoopApplyMissionState(save)
 			e:SetPos({x = a.x, y = a.y, z = a.z});
 			e:SetAngles({x = 0, y = 0, z = a.a});
 			e.cnt.health = a.h;
+			if (a.t) then CoopRadarTag(id, 1); end -- the players who come get it with the HUD (CoopRadarSendTags)
 		end
 	end
 	local ns = 0;
