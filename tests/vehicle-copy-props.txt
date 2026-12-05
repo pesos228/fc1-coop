@@ -41,4 +41,19 @@ lua server local P=Harness:Player("client1") local t=VC.GetAvailablePosition(T_C
 sleep 2s
 expect server T_C.driverT.entity==Harness:Player("client1") and 1 or 0 => 1
 expect client1 _localplayer.theVehicle==T_C and 1 or 0 => 1
+# 2. Training's Boat4 has a rocket launcher for its gunner (bUseRL 1, Boat:InitWeapon). The client
+# sets a new one's weapon up with that too, as the server does (review 2026-12-05: the client kept
+# the class machine gun). T_RL: the bUseRL each client InitWeapon saw, per boat
+lua client1 T_RL={} T_IW=Boat.InitWeapon Boat.InitWeapon=function(self) T_RL[self.id]=self.Properties.bUseRL return %T_IW(self) end
+lua server T_B=System:GetEntityByName("Boat4") T_SB=new(T_B:GetPos()) CoopMovePlayer(Harness:RemotePlayer(),{x=T_SB.x+8,y=T_SB.y,z=T_SB.z+1})
+lua client1 T_B=System:GetEntityByName("Boat4") T_SB=new(T_B:GetPos())
+expect server T_B.Properties.bUseRL => 1
+sleep 4s
+lua server T_B:SetPos({x=T_SB.x,y=T_SB.y+40,z=T_SB.z})
+expect-log server vehicle.copy.*Boat.*Boat4 15s
+sleep 2s
+lua client1 T_CB=T_Copy("Boat",T_SB,T_B)
+expect client1 T_CB and 1 or 0 => 1
+expect client1 T_D(T_CB.Properties,T_B.Properties) => 0
+expect client1 T_RL[T_CB.id] => 1
 down
