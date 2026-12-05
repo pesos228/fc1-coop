@@ -423,20 +423,33 @@ end
 
 -- Vehicles with fewer seats than players (issue #5). A paraglider has one seat, a buggy or a boat
 -- two (InflatableBoat after CoopBoatSeats): the first players to reach them rode, the others had
--- nothing. Once a vehicle with a player in it has left its start spot (remembered while it was
--- empty; 20 m) and no vehicle of that class standing at that spot now has a free seat, spawn a copy
--- there, until that spot has given one vehicle per player. Only once the spot is clear (nothing of
--- that class within 6 m): a car spawned inside one that is still standing there would blow up.
--- A free seat in a vehicle that has gone is no seat for the one left on the shore: the host went
--- alone in Fort's two-seat Zodiac and no copy came (owner's playtest 2026-11-24, item 11;
--- tests/vehicle-copy-left.txt); only full ones were copied. And only for someone who needs it: a
--- living player on foot within 30 m of the spot (both players gone in one boat, or a captured
--- enemy boat that drifted off where its crew died, must not leave a spare one; review 2026-11-28).
+-- nothing. A vehicle's start spot is remembered while it is empty. A living player on foot within
+-- 30 m of a spot gets a new empty vehicle of that kind there when none standing at the spot (20 m)
+-- has a free seat, however the old one went: a player drove it off, the enemies did (the level's
+-- events board them), or it was destroyed (owner's request 2026-12-05, "vehicles for everyone";
+-- tests/vehicle-respawn.txt). Before, only a vehicle that left with a player in it counted, and a
+-- free seat in one that had gone was counted too (Fort's two-seat Zodiac gone with the host alone:
+-- owner's playtest 2026-11-24, item 11; tests/vehicle-copy-left.txt). A spot gives at most one
+-- vehicle per player: the ones from it that are in one piece and have no AI in them count. Only
+-- once the spot is clear (nothing of that kind within 6 m): a car spawned inside one still standing
+-- there would blow up. A wreck there (destroyed at its spot) is hidden first, 3 s after it blew up
+-- (owner, 2026-12-05; the new one comes whole: tests/vehicle-respawn.txt), the way multiplayer
+-- hides an abandoned vehicle (state Abandoned), and the new one comes a second later (owner's
+-- decision 2026-11-19: a destroyed vehicle comes back at its spot). Nobody on foot by the spot, no
+-- copy (both players gone in one boat, a captured enemy boat that drifted off where its crew died;
+-- review 2026-11-28).
 -- Paraglider: Pier and Boat have 2, Rebellion 3, each at its own launch spot. The level's own
 -- vehicles keep their mission events (DriverIn, PlayerEntered); the copies are only for getting
--- around. Not copied: FWDVehicle (7 seats; Swamp's Val4WD is one: AI driver, gunner and 5
--- passengers), Bigtrack (10), Forklift (mission puzzles). ponytail: copies are never removed
-COOP_COPY_CLASSES = {Paraglider = 1, Buggy = 1, Boat = 1, InflatableBoat = 1}
+-- around. FWDVehicle (the Humvees, 7 seats) since 2026-12-05. Not copied: COOP_NO_COPY (Swamp's
+-- Val4WD, Valerie's by its events; the boats Research's reinforcements come in; the two kept
+-- hidden at Fort's start until they attack), a vehicle the level made unusable (Swamp's enemy
+-- 4WDs, bUsable 0; a Boat keeps it in PropertiesInstance), Bigtrack (10 seats), Forklift (mission
+-- puzzles). A vehicle an AI sat in before it was first seen empty gets no spot: a patrol boat
+-- whose crew was shot mid-water, a Humvee its crew left at a firefight (review 2026-12-05).
+-- ponytail: copies are never removed
+COOP_COPY_CLASSES = {Paraglider = 1, Buggy = 1, Boat = 1, InflatableBoat = 1, FWDVehicle = 1}
+COOP_NO_COPY = {Val4WD = 1, AB1_ID10_BoatReinforce = 1, AB1_ID11_BoatReinforce = 1,
+	attack_fort_from_beach = 1, attack_fort_from_beach2nd_boat = 1}
 function CoopSeatList(e)
 	local t = {e.driverT};
 	if (e.gunnerT) then t[getn(t) + 1] = e.gunnerT; end
@@ -445,66 +458,228 @@ function CoopSeatList(e)
 	end
 	return t;
 end
+function CoopDist2(a, b) return (a.x-b.x)*(a.x-b.x) + (a.y-b.y)*(a.y-b.y) + (a.z-b.z)*(a.z-b.z); end
+-- An empty vehicle vanished for good 120 s after its last user got out: in multiplayer
+-- VC:UpdateServerCommonT calls Event_Abandoned, and its state hides the vehicle (VehicleCommon.lua;
+-- a deathmatch respawns it, the campaign never does). 2026-12-05: Training's Buggy5, left at t=17,
+-- was gone at t=147 (tests/vehicle-abandoned.txt). VC:CreateVehicle gives each vehicle its own
+-- reference to VC.Event_Abandoned, so the level's vehicles are changed one by one.
+function CoopNoAbandoned() end
 function CoopVehicleCopies()
-	local cars, players = {}, getn(CoopPlayers());
+	if (VC and VC.Event_Abandoned ~= CoopNoAbandoned) then VC.Event_Abandoned = CoopNoAbandoned; end
+	local cars = {};
 	for i, e in System:GetEntities() do
-		if (COOP_COPY_CLASSES[e.classname] and e.driverT) then
-			local seats, used, mine = CoopSeatList(e), 0, 0;
-			for j = 1, getn(seats) do
-				local p = seats[j].entity;
-				if (p) then
-					used = used + 1;
-					if (p.classname == "Player") then mine = 1; end
+		if (e.driverT) then
+			if (e.Event_Abandoned and e.Event_Abandoned ~= CoopNoAbandoned) then e.Event_Abandoned = CoopNoAbandoned; end
+			-- one the level keeps from players: never a spot, but it still takes room at one (a copy
+			-- spawned inside a Swamp enemy 4WD stopped there would blow up; review 2026-12-05)
+			local kept = COOP_NO_COPY[e:GetName()] or (e.Properties and e.Properties.bUsable == 0)
+				or (e.PropertiesInstance and e.PropertiesInstance.bUsable == 0);
+			if (COOP_COPY_CLASSES[e.classname]) then
+				local seats, used, ai = CoopSeatList(e), 0, nil;
+				for j = 1, getn(seats) do
+					local p = seats[j].entity;
+					if (p) then
+						used = used + 1;
+						if (p.classname ~= "Player") then ai = 1; end
+					end
 				end
+				local st = e:GetState();
+				local dead = (st == "Dead" or st == "Abandoned"); -- Abandoned: a wreck hidden below
+				if (st == "Dead" and not e.COOP_DeadAt) then e.COOP_DeadAt = _time; end
+				if (ai) then e.COOP_HadAI = 1; end
+				if (not e.COOP_Start and used == 0 and not dead and not e.COOP_HadAI and not kept) then
+					e.COOP_Start = {pos = new(e:GetPos()), ang = new(e:GetAngles())};
+				end
+				-- GetPos returns one shared table: copied
+				cars[getn(cars) + 1] = {e = e, p = new(e:GetPos()), free = ((dead or kept) and 0) or (getn(seats) - used), ai = ai, dead = dead, st = st};
 			end
-			if (not e.COOP_Start and used == 0) then
-				e.COOP_Start = {pos = new(e:GetPos()), ang = new(e:GetAngles())};
-			end
-			if (e.COOP_Start) then cars[getn(cars) + 1] = {e = e, seats = getn(seats), free = getn(seats) - used, mine = mine}; end
 		end
 	end
+	local players, done = CoopPlayers(), {};
 	for i = 1, getn(cars) do
-		local taken = cars[i];
-		local s = taken.e.COOP_Start.pos;
-		local t = taken.e:GetPos();
-		if (taken.mine == 1 and (t.x-s.x)*(t.x-s.x) + (t.y-s.y)*(t.y-s.y) + (t.z-s.z)*(t.z-s.z) >= 400) then -- gone (20 m)
-			local free, here, clear = 0, 0, 1;
+		local spot = cars[i].e.COOP_Start;
+		if (spot and not done[spot]) then
+			done[spot] = 1;
+			local s, class = spot.pos, cars[i].e.classname;
+			local free, mine, clear, wrecks = 0, 0, 1, {};
 			for j = 1, getn(cars) do
 				local c = cars[j];
-				if (c.e.classname == taken.e.classname) then
-					local q = c.e.COOP_Start.pos;
-					if ((q.x-s.x)*(q.x-s.x) + (q.y-s.y)*(q.y-s.y) + (q.z-s.z)*(q.z-s.z) < 400) then here = here + 1; end -- from this spot
-					q = c.e:GetPos(); -- GetPos returns one shared table: read it before the next call
-					local d = (q.x-s.x)*(q.x-s.x) + (q.y-s.y)*(q.y-s.y) + (q.z-s.z)*(q.z-s.z);
-					if (d < 400) then free = free + c.free; end -- standing at the spot now
-					if (d < 36) then clear = nil; end -- 6 m
+				if (c.e.classname == class) then
+					-- across the ground: Carrier's boat dropped from its chains lies 20 m below the spot,
+					-- and a copy spawned there would fall on it (tests/carrier-boat-copy.txt)
+					local d = (c.p.x-s.x)*(c.p.x-s.x) + (c.p.y-s.y)*(c.p.y-s.y);
+					if (d < 400) then free = free + c.free; end -- standing at the spot now (20 m)
+					if (d < 36 and c.st == "Dead") then wrecks[getn(wrecks) + 1] = c.e;
+					elseif (d < 36 and c.st ~= "Abandoned") then clear = nil; end -- 6 m
+					if (c.e.COOP_Start == spot and not c.dead and not c.ai) then mine = mine + 1; end
 				end
 			end
 			local waiting;
-			for k, P in CoopPlayers() do
-				if (P.cnt and P.cnt.health > 0 and not P.theVehicle) then
-					local q = P:GetPos();
-					if ((q.x-s.x)*(q.x-s.x) + (q.y-s.y)*(q.y-s.y) + (q.z-s.z)*(q.z-s.z) < 900) then waiting = 1; end -- 30 m
-				end
+			for k, P in players do
+				if (P.cnt and P.cnt.health > 0 and not P.theVehicle and CoopDist2(P:GetPos(), s) < 900) then waiting = 1; end -- 30 m
 			end
-			if (free == 0 and here < players and clear and waiting) then
+			if (free == 0 and clear and waiting and mine < getn(players) and getn(wrecks) > 0) then
+				for k = 1, getn(wrecks) do
+					if (_time < wrecks[k].COOP_DeadAt + 3) then return; end -- the blast
+				end
+				for k = 1, getn(wrecks) do
+					wrecks[k]:GotoState("Abandoned");
+					CoopMonEvent("S", "vehicle wreck "..wrecks[k]:GetName().." hidden");
+				end
+				return; -- the new one next second
+			elseif (free == 0 and clear and waiting and mine < getn(players)) then
 				-- the position goes with the spawn: a SetPos after it did not reach the clients (they saw
 				-- the copy at 0,0: an empty vehicle sends no updates)
-				local g = Server:SpawnEntity(taken.e.classname, s);
-				if (not g) then System:LogAlways("coop: could not spawn a "..taken.e.classname); return; end
-				g:SetAngles(taken.e.COOP_Start.ang);
+				local g = Server:SpawnEntity(class, s);
+				if (not g) then System:LogAlways("coop: could not spawn a "..class); return; end
+				g:SetAngles(spot.ang);
 				g:EnableSave(0);
-				g.COOP_Start = taken.e.COOP_Start;
+				g.COOP_Start = spot;
 				-- where it stands goes to the clients with the rest check right after this one (the same
 				-- tick, after the spawn on the same channel), not once it has settled there (the angles
 				-- of the spawn did not reach them, CoopSyncDrops)
 				COOP_Drops[g.id] = {born = _time, t = _time, boat = 1, x = s.x, y = s.y, z = s.z};
-				CoopMonEvent("S", "vehicle copy "..g:GetName().." ("..taken.e.classname..") at "..taken.e:GetName());
+				CoopMonEvent("S", "vehicle copy "..g:GetName().." ("..class..") at "..cars[i].e:GetName());
 				return; -- one per second; the new one is free until someone takes it
 			end
 		end
 	end
 end
+
+-- The level starts in a boat on Fort and Boat: its event (Fort ProximityTrigger53, Boat add_to_boat
+-- and AreaTrigger12) calls Zodiac0's AddPlayer, and InflatableBoat:Event_AddPlayer seats
+-- _localplayer only, the host; 2026-12-05 the client stood in the host's boat. Every other living
+-- player on foot within 10 m of where that boat was then (a client joins there) gets a boat of
+-- their own next to that place until COOP_START_BOAT_TIME seconds after the event, one per player,
+-- all of them in the same second (owner, 2026-12-05: with 8 players nobody waits for the others),
+-- and is put at its wheel a second later (in the spawn's frame the boat is not set up). Owner's
+-- decision 2026-11-19 and 2026-12-05 ("each their own"); tests/start-boats.txt. Only a call that
+-- seated somebody counts: Boat calls AddPlayer from two triggers, and a second call must not hand
+-- out boats again (review 2026-12-05). The new boat is a copy spot of its own (CoopVehicleCopies).
+COOP_START_BOAT_TIME = 300
+COOP_StartBoat = nil -- this file runs on every map load
+function CoopWrapAddPlayer()
+	for i, e in System:GetEntities() do
+		if (e.classname == "InflatableBoat" and e.Event_AddPlayer and not e.COOP_AddWrapped) then
+			e.COOP_AddWrapped = 1;
+			local old = e.Event_AddPlayer;
+			e.Event_AddPlayer = function(self, params)
+				local before = self.driverT and self.driverT.entity;
+				local r = %old(self, params);
+				local d = self.driverT and self.driverT.entity;
+				if (d and d ~= before) then
+					local p = self:GetPos();
+					local x, y, z = p.x, p.y, p.z; -- GetPos and GetAngles share one table
+					local a = self:GetAngles();
+					COOP_StartBoat = {e = self, pos = {x = x, y = y, z = z}, ang = {x = a.x, y = a.y, z = a.z}, t = _time, given = {}, seat = {}};
+					COOP_StartBoat.given[d.id] = 1;
+					CoopMonEvent("S", "start boat "..self:GetName());
+				end
+				return r;
+			end
+		end
+	end
+end
+-- Places for the start boats, nearest first, worked out once per start event: a grid around the
+-- start boat's place, 4 m apart sideways and 7 m along it, out to 24 and 28 m (enough for 32
+-- players and more; owner, 2026-12-05). A place is kept when nothing stands between it and the
+-- start boat's place (rock, a pier), the water there is deep enough (a ray from above it to 0.8 m
+-- below the water's surface hits nothing: not a beach or a shoal) and there is ground under it
+-- within 60 m (inside the map: past its edge there is no terrain). Where no place is deep enough (a
+-- start in shallow water) the depth check is dropped rather than giving no boats at all.
+function CoopStartBoatPlaces(s, shallow)
+	local x, y, z = s.pos.x, s.pos.y, s.pos.z;
+	local a = s.ang.z * 3.14159265 / 180; -- sin and cos take radians
+	local sx, sy, fx, fy = cos(a), sin(a), sin(a), -cos(a); -- the nose points (sin z, -cos z)
+	local grid = {};
+	for i = -6, 6 do
+		for j = -4, 4 do
+			if (i ~= 0 or j ~= 0) then
+				local u, v = i * 4, j * 7;
+				grid[getn(grid) + 1] = {d = u * u + v * v, x = x + sx * u + fx * v, y = y + sy * u + fy * v, z = z};
+			end
+		end
+	end
+	sort(grid, function(p, q) return p.d < q.d; end);
+	local mask, places = ent_static + ent_sleeping_rigid + ent_terrain, {};
+	local w = Game:GetWaterHeight({x = x, y = y, z = z}) or z;
+	for k = 1, getn(grid) do
+		local c = grid[k];
+		if (getn(System:RayWorldIntersection({x = x, y = y, z = z + 1}, {x = c.x, y = c.y, z = z + 1}, 1, mask, s.e.id, nil)) == 0
+			and (shallow or getn(System:RayWorldIntersection({x = c.x, y = c.y, z = z + 1}, {x = c.x, y = c.y, z = w - 0.8}, 1, mask, s.e.id, nil)) == 0)
+			and getn(System:RayWorldIntersection({x = c.x, y = c.y, z = z + 1}, {x = c.x, y = c.y, z = z - 60}, 1, mask, s.e.id, nil)) > 0) then
+			places[getn(places) + 1] = {x = c.x, y = c.y, z = c.z};
+		end
+	end
+	if (getn(places) == 0 and not shallow) then
+		System:LogAlways("coop: no deep water by the start boat, its places taken without the depth check");
+		return CoopStartBoatPlaces(s, 1);
+	end
+	return places;
+end
+-- the first of those places with no vehicle within 3 m (taken: positions of the vehicles)
+function CoopStartBoatPlace(s, taken)
+	if (not s.places) then s.places = CoopStartBoatPlaces(s); end
+	for k = 1, getn(s.places) do
+		local c, free = s.places[k], 1;
+		for i = 1, getn(taken) do
+			if (free and CoopDist2(taken[i], c) < 9) then free = nil; end
+		end
+		if (free) then return c; end
+	end
+end
+function CoopStartBoats()
+	if (_time < 60) then CoopWrapAddPlayer(); end -- the level's boats are there from its start
+	local s = COOP_StartBoat;
+	-- not while the map start waits for the players: CoopGather at its end takes everybody out of
+	-- their vehicles to the host (a client seated while the third one was coming stood by the
+	-- host's boat after it, its own boat given away; 2026-12-05, tests/start-boats.txt)
+	if (not s or not COOP_WaitDone) then return; end
+	if (not s.open) then s.open = 1; s.t = max(s.t, _time); end -- the window counts from the end of the wait
+	local seat = s.seat;
+	s.seat = {};
+	for id, pid in seat do
+		local g, P = System:GetEntity(id), System:GetEntity(pid);
+		if (g and P and P.cnt and P.cnt.health > 0 and not P.theVehicle) then
+			local t = VC.GetAvailablePosition(g, P);
+			if (t) then
+				P.cnt.use_pressed = nil;
+				t.entity = P;
+				VC.AddUserT(g, t);
+				CoopMonEvent("S", "start boat "..g:GetName().." for "..P:GetName());
+			end
+		end
+	end
+	if (_time > s.t + COOP_START_BOAT_TIME) then return; end
+	local taken;
+	for k, P in CoopPlayers() do
+		if (not s.given[P.id] and P.cnt and P.cnt.health > 0 and not P.theVehicle and CoopDist2(P:GetPos(), s.pos) < 100) then
+			if (not taken) then
+				taken = {};
+				for i, b in System:GetEntities() do
+					if (b.driverT) then taken[getn(taken) + 1] = new(b:GetPos()); end
+				end
+			end
+			local c = CoopStartBoatPlace(s, taken);
+			if (not c) then
+				if (not s.full) then System:LogAlways("coop: no place for a start boat"); s.full = 1; end
+				return;
+			end
+			local ang = {x = s.ang.x, y = s.ang.y, z = s.ang.z};
+			local g = Server:SpawnEntity("InflatableBoat", c);
+			if (not g) then System:LogAlways("coop: could not spawn a start boat"); return; end
+			g:SetAngles(ang);
+			g:EnableSave(0);
+			g.COOP_Start = {pos = new(c), ang = ang};
+			COOP_Drops[g.id] = {born = _time, t = _time, boat = 1, x = c.x, y = c.y, z = c.z};
+			taken[getn(taken) + 1] = c;
+			s.given[P.id] = 1;
+			s.seat[g.id] = P.id;
+		end
+	end
+end
+CoopWrapAddPlayer();
 
 -- Level scripts move _localplayer (on the server: the host only) at a cutscene. Wrap exactly
 -- those Mission functions (level survey in NOTES) and bring the others to the host's spot right
@@ -2057,6 +2232,7 @@ function GameRules:OnUpdate(DeltaTime)
 	CoopRun("wrap user entered", CoopWrapUserEntered)
 	CoopRun("send veh out", CoopSendVehOut)
 	CoopRun("vehicle copies", CoopVehicleCopies)
+	CoopRun("start boats", CoopStartBoats)
 	CoopRun("wrap cutscene moves", CoopWrapCutsceneMoves)
 	CoopRun("wrap drop", CoopWrapDrop)
 	CoopRun("wait for players", CoopWaitTick)
