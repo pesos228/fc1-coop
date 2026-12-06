@@ -1,9 +1,11 @@
 # A lift carries the clients standing in it down to its floor below. Archive's end lift
-# (AutomaticElevator12, 16 m down, 3 m/s on the server): on a client the cabin moves only by the
-# positions the server sends (no script of its own runs there), in jerks and late (client1's cabin
-# at 78.4 while the server's was down), and a client riding it ended on the cabin's roof, 4.8 m
-# above its floor, for good (runs/20261206-160823, found 2026-12-06, docs/findings.md).
-# OPEN (2026-12-06): not fixed yet.
+# (AutomaticElevator12, 16 m down, 3 m/s): a lift is not a network entity, a client's copy rides on
+# its own and only the end (Idle) comes from the server. On a slow client (fewer physics steps than
+# time passed) the server's Idle stopped its cabin 5 m into the ride, or the cabin went on sinking
+# after it (Idle set no velocity on the physics): it ended at 81, 84, 82, 43, 43 instead of 71 and a
+# client riding it was left on its roof (runs/20261206-160823, found 2026-12-06, docs/findings.md).
+# Fixed in COOP ClientStuff (CoopFixLifts): the client's cabin ends its ride at its own pace and
+# stops there.
 # Run from the repo root: tools/bin/harness.exe test tests/lift-ride-client.txt
 up -mode host -map archive -clients 2 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=3;#CoopMap("archive")
 wait server players>=3 -t 60s
