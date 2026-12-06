@@ -142,6 +142,8 @@ function CoopMenuRows(GUI, host)
 			self.fActivateTime = nil;
 			UI:EnableSwitch(1); -- as the game's in-game menu: not the Esc that opened it
 		end
+		-- the menu the engine opened after a load: closed as soon as it may (COOP ClientStuff)
+		if (not self.fActivateTime and COOP_LoadMenu and CoopHideLoadMenu) then CoopHideLoadMenu(); end
 		local t = System:GetCurrAsyncTime();
 		if (not self.fFillTime or t - self.fFillTime > 0.5 or t < self.fFillTime) then CoopMenuFill(self); end
 	end;

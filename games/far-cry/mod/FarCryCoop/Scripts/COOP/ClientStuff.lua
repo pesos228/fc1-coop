@@ -45,6 +45,30 @@ function ClientStuff:OnInit()
 	CoopGuardEntityAnims();
 	if (not Game:IsServer()) then CoopMaterialFixes("C"); end -- the host sets them in GameRules:OnUpdate
 	CoopMonEvent("C", "map");
+	COOP_LoadMenu, COOP_LoadMenuT = 1, nil; -- the menu the engine opens after the load (CoopHideLoadMenu)
+end
+
+-- After a level loads in multiplayer the engine opens the in-game menu (SDK XClient.cpp
+-- OnXContextSetup: GotoMenu when IsMultiplayer, GotoGame in single player): each map change and
+-- each join left everyone in the Esc menu, to click "Return to game" (owner, 2026-12-05). The
+-- menu closes itself as soon as it may (MenuScreens/CoopInGame.lua, its OnUpdate: once Esc is
+-- allowed again, about 0.1-0.3 s into the map). UI:OnSwitch cannot be wrapped for it (CryGame
+-- keeps the function it found at the start). Rolled back once: tests/cooler-start.txt went red
+-- with it, but that was the players' noise at the start reaching a mutant (COOP gamerules,
+-- AI.SoundEvent), not the menu (docs/findings.md). tests/menu-after-load.txt
+function CoopHideLoadMenu()
+	if (not COOP_LoadMenu) then return; end
+	COOP_LoadMenu = nil;
+	Game:HideMenu();
+	CoopMonEvent("C", "load menu closed");
+end
+-- the flag goes if no menu came (a load from a file goes to the game), so that an Esc of the
+-- player's own later is not taken for it: 2 s after this player is in the map (the engine calls
+-- ClientStuff:OnUpdate only with a player)
+function CoopLoadMenuExpire()
+	if (not COOP_LoadMenu) then return; end
+	COOP_LoadMenuT = COOP_LoadMenuT or _time;
+	if (_time > COOP_LoadMenuT + 2 or _time < COOP_LoadMenuT) then COOP_LoadMenu = nil; end
 end
 
 -- our vote to skip the cutscene that is playing: only while one plays (its NO_HUD flag hides the
@@ -179,6 +203,7 @@ function ClientStuff:OnUpdate()
 	-- a use-trigger hint the server sends once a second while we stand in it (MHUD label)
 	if (COOP_LabelUntil and _time < COOP_LabelUntil and _time + 3 > COOP_LabelUntil and Hud) then Hud.label = COOP_Label; end
 	CoopMonitor("C");
+	CoopLoadMenuExpire();
 	call(CoopCheckHostVersion, {}, "x", function(msg) System:LogAlways("coop: version check error: "..tostring(msg)); end);
 	call(CoopDrawGates, {}, "x", function(msg) if (not COOP_GateErr) then COOP_GateErr = 1; System:LogAlways("coop: gate ring error: "..tostring(msg)); end end);
 	CoopShowSpawnWeapon();
