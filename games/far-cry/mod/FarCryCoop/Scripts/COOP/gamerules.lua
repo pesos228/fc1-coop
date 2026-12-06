@@ -594,11 +594,15 @@ end
 -- and AreaTrigger12) calls Zodiac0's AddPlayer, and InflatableBoat:Event_AddPlayer seats
 -- _localplayer only, the host; 2026-12-05 the client stood in the host's boat. Every other living
 -- player on foot within 10 m of where that boat was then (a client joins there) gets a boat of
--- their own next to that place until COOP_START_BOAT_TIME seconds after the event, one per player,
--- all of them in the same second (owner, 2026-12-05: with 8 players nobody waits for the others),
--- and is put at its wheel a second later (in the spawn's frame the boat is not set up). Owner's
--- decision 2026-11-19 and 2026-12-05 ("each their own"); tests/start-boats.txt. Only a call that
--- seated somebody counts: Boat calls AddPlayer from two triggers, and a second call must not hand
+-- their own next to that place until COOP_START_BOAT_TIME seconds after the event or the end of
+-- the map start's wait, whichever is later, one per player, all of them in the same second (owner,
+-- 2026-12-05: with 8 players nobody waits for the others), and is put at its wheel a second later
+-- (in the spawn's frame the boat is not set up). Also while the map start waits for the others:
+-- before, a client who was in spawned on the host's spot in Zodiac0, slid off into the sea and
+-- stood under water until the wait was over (owner saw it in a run, 2026-12-06,
+-- tests/start-boat-wait.txt). The wait's hold follows a start boat's driver, and its gather leaves
+-- him at the wheel of his own. Owner's decision 2026-11-19 and 2026-12-05 ("each their own");
+-- tests/start-boats.txt. Only a call that seated somebody counts: Boat calls AddPlayer from two triggers, and a second call must not hand
 -- out boats again (review 2026-12-05). The new boat is a copy spot of its own (CoopVehicleCopies).
 COOP_START_BOAT_TIME = 300
 COOP_StartBoat = nil -- this file runs on every map load
@@ -673,14 +677,19 @@ function CoopStartBoatPlace(s, taken)
 		if (free) then return c; end
 	end
 end
+-- P drives a start boat: the level's (Zodiac0 on Fort) or one CoopStartBoats gave
+function CoopStartBoatDriver(P)
+	local V, s = P.theVehicle, COOP_StartBoat;
+	return V and V.driverT and V.driverT.entity == P and (V.COOP_StartBoat or (s and V == s.e));
+end
 function CoopStartBoats()
 	if (_time < 60) then CoopWrapAddPlayer(); end -- the level's boats are there from its start
 	local s = COOP_StartBoat;
-	-- not while the map start waits for the players: CoopGather at its end takes everybody out of
-	-- their vehicles to the host (a client seated while the third one was coming stood by the
-	-- host's boat after it, its own boat given away; 2026-12-05, tests/start-boats.txt)
-	if (not s or not COOP_WaitDone) then return; end
-	if (not s.open) then s.open = 1; s.t = max(s.t, _time); end -- the window counts from the end of the wait
+	if (not s) then return; end
+	-- the window counts from the end of the wait (its gather keeps the players in their start
+	-- boats: before, it took a client seated while the third one was coming out of his boat to the
+	-- host's; 2026-12-05, tests/start-boats.txt)
+	if (COOP_WaitDone and not s.open) then s.open = 1; s.t = max(s.t, _time); end
 	local seat = s.seat;
 	s.seat = {};
 	for id, pid in seat do
@@ -695,7 +704,7 @@ function CoopStartBoats()
 			end
 		end
 	end
-	if (_time > s.t + COOP_START_BOAT_TIME) then return; end
+	if (COOP_WaitDone and _time > s.t + COOP_START_BOAT_TIME) then return; end
 	local taken;
 	for k, P in CoopPlayers() do
 		if (not s.given[P.id] and P.cnt and P.cnt.health > 0 and not P.theVehicle and CoopDist2(P:GetPos(), s.pos) < 100) then
@@ -715,6 +724,7 @@ function CoopStartBoats()
 			if (not g) then System:LogAlways("coop: could not spawn a start boat"); return; end
 			g:SetAngles(ang);
 			g:EnableSave(0);
+			g.COOP_StartBoat = 1;
 			g.COOP_Start = {pos = new(c), ang = ang, src = s.src, props = s.props, propsi = s.propsi};
 			COOP_Drops[g.id] = {born = _time, t = _time, boat = 1, x = c.x, y = c.y, z = c.z};
 			taken[getn(taken) + 1] = c;
@@ -2187,8 +2197,9 @@ end
 -- starts). The host knows how many players come (the Co-op menu): COOP_ExpectPlayers (coop_minplayers N)
 -- holds the map start until that many are in (docs/specs/lobby-and-cutscenes.md, points 1-3),
 -- for at most COOP_ExpectTimeout seconds of the map, or until the host types coop_start. Who is in
--- already waits where he spawned: kept on that spot (moved back if he walks off more than 3 m),
--- unhurt, and told every 5 s how many are in. Then everybody goes to the host and the map intro
+-- already waits where he spawned: kept on that spot (moved back if he walks off more than 3 m; a
+-- start boat's driver is followed, CoopStartBoats), unhurt, and told every 5 s how many are in.
+-- Then everybody goes to the host (but for drivers of their own start boats) and the map intro
 -- starts for all at once (CoopMapIntro). A save load has its own wait (CoopApplyLoad).
 COOP_ExpectPlayers = COOP_ExpectPlayers or 1;
 COOP_ExpectTimeout = COOP_ExpectTimeout or 120;
@@ -2222,7 +2233,7 @@ function CoopWaitOver()
 	COOP_WaitDone, COOP_ForceStart, COOP_QuietUntil = 1, nil, _time + COOP_QUIET_AFTER_WAIT;
 	if (COOP_WaitIgnore) then setglobal("ai_ignoreplayer", 0); COOP_WaitIgnore = nil; end
 	if (next(COOP_WaitHold) and getn(list) > 1 and not COOP_PendingLoad) then
-		CoopGather();
+		CoopGather(nil, 1);
 		CoopAnnounce(format("Starting with %d of %d players", getn(list), COOP_ExpectPlayers));
 	end
 	COOP_WaitHold = {};
@@ -2244,6 +2255,10 @@ function CoopWaitTick()
 			local h = COOP_WaitHold[P.id];
 			if (not h) then
 				COOP_WaitHold[P.id] = {x = x, y = y, z = z};
+			elseif (CoopStartBoatDriver(P)) then -- the hold follows him (a second late) and stays where he gets out
+				h.x = x;
+				h.y = y;
+				h.z = z;
 			elseif ((x - h.x) * (x - h.x) + (y - h.y) * (y - h.y) > 9) then
 				CoopMovePlayer(P, h);
 			end

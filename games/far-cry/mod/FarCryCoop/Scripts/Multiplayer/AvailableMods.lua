@@ -401,14 +401,15 @@ function CoopTeleport(pos, ang)
 	System:LogAlways(format("coop: teleported to %.0f,%.0f,%.0f", pos.x, pos.y, pos.z));
 end
 
--- move every other player next to the leader (default: the host's player, else the first one)
-function CoopGather(leader)
+-- move every other player next to the leader (default: the host's player, else the first one);
+-- keep: leave a player at the wheel of his own start boat where he is (CoopStartBoatDriver)
+function CoopGather(leader, keep)
 	leader = leader or _localplayer or CoopPlayers()[1];
 	if (not leader) then return; end
 	local t = leader:GetPos();
 	local k = 0;
 	for i, P in CoopPlayers() do
-		if (P ~= leader) then
+		if (P ~= leader and not (keep and CoopStartBoatDriver(P) and P.theVehicle.COOP_StartBoat)) then
 			k = k + 1;
 			CoopMovePlayer(P, {x = t.x, y = t.y, z = t.z + 0.3}); -- on the leader's spot: 1 m aside put a client into a wall
 		end
