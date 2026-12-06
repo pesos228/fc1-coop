@@ -4,7 +4,7 @@
 always: smoke-training smoke-dam training-basic
 level-end: level-end level-end-area carrier-boat-finish level-end-areas level-end-solo level-change level-change-sequence
 items: hud-twice pickups-each weapon-clip pickups mission-items mission-items-explosives mission-items-save items-hud items-hud-host spawn-weapon drops-river respawn-pickups
-use: use-triggers use-nearest use-rotated use-valve only-my-player trigger-occupants softlock-regulator-door softlock-cooler-valve keycard-switch door-hint door-player-only
+use: use-triggers use-nearest use-rotated use-valve only-my-player trigger-occupants softlock-regulator-door softlock-cooler-valve softlock-rebellion-gate keycard-switch door-hint door-player-only
 vehicles: vehicle-crews steam-boat-crew heli-guns heli-rotor heli-standing heli-flight board-early drops-river rest-resend boat-sync boat-drift boat-parked heli-gunner-seat heli-trooper-seat fort-v22-flight vehicle-copy-left glider-copy-angles vehicle-abandoned vehicle-respawn start-boats carrier-boat-copy vehicle-copy-props
 progress: progress hurt-fx checkpoint-client new-game-loadout respawn-hint player-key name-host respawn-loadout spawn-protection mission-items-save level-change join-and-progress menu-checkpoint respawn-pickups
 sync: join-and-progress sleepers-seen sleepers-pos rest-resend heli-standing heli-flight drops-river late-sequence boat-sync boat-drift boat-parked

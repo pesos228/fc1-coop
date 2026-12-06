@@ -1,0 +1,32 @@
+# Rebellion, listen host + client: the lever at the arena gate (ProximityTrigger75, use button,
+# "@open_gate") does not lock anybody out. The gate is two wings, Door1 and Door2 (6.5 m apart,
+# bEnabled=0: no player opens them). The trigger opens both; the lever's StopAnimtion sends Door1
+# Close and Door2 Open; nothing closes Door2 after that (bAutomatic=0, CloseDelay=-1), and an AI
+# walking through (AITrigger3) moves both away. Checked 2026-12-06 (docs/findings.md): the host
+# pulls the lever, the client south of the gate walks north through it.
+# Walking: the server's teleport watch (COOP_TeleWatch) pulls a client back for a few seconds after
+# CoopMovePlayer, so the client waits before Harness:Fwd.
+# Run from the repo root: tools/bin/harness.exe test tests/softlock-rebellion-gate.txt
+up -mode host -map rebellion -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("rebellion")
+wait server players>=2 -t 90s
+wait client1 players>=2 -t 180s
+sleep 10s
+lua server COOP_God=1
+lua server T_D1=System:GetEntityByName("Door1") T_D2=System:GetEntityByName("Door2")
+lua server function T_P(n) local p=Harness:Player(n):GetPos() return format("%.1f %.1f %.1f",p.x,p.y,p.z) end
+expect server T_D1:GetState().." "..T_D2:GetState() => Inactive Inactive
+# the host at the lever, the client south of the gate facing north, at Door2's half
+lua server CoopMovePlayer(_localplayer, {x=937.39,y=748.67,z=108.6}, {x=0,y=0,z=0})
+lua server CoopMovePlayer(Harness:Player("client1"), {x=934.6,y=744,z=108.6}, {x=0,y=0,z=180})
+sleep 8s
+expect server (Harness:Player("client1"):GetPos().y < 746) and 1 or T_P("client1") => 1
+expect server Harness:Use() => ok
+sleep 8s
+expect server T_D2:GetState() => Opened
+expect client1 System:GetEntityByName("Door2"):GetState() => Opened
+expect client1 Harness:Fwd(5000) => ok
+sleep 7s
+# through the gate: it stands at y 750
+expect server (Harness:Player("client1"):GetPos().y > 755) and 1 or T_P("client1") => 1
+expect-no-events
+down
