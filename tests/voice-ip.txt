@@ -1,0 +1,38 @@
+# Voice chat (asi/voice.c) in a game joined by IP, not over Steam (playtest 2026-11-24 item 13:
+# on a LAN or by IP there was no voice): host + 2 clients, the ASI's Steam on (-steam: the
+# microphone and the codec are Steam's), the clients join 127.0.0.1:49001 directly. client1 sends
+# the test tone (coop_voice test: 20 ms PCM packets, as a held talk key sends Steam voice) to the
+# host's UDP 50001 (its game port + 1000); the host plays it and sends it on, so client2 hears it
+# too. The three games share one Steam account here (one name, one SteamID), so the host tells the
+# clients apart by their ports (a real one has a SteamID of its own), and the speaker is checked by
+# its id (a port: no SteamID's high word), not by its name.
+# Run from the repo root: tools/bin/harness.exe test tests/voice-ip.txt
+up -mode host -map training -clients 2 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -steam -start #COOP_ExpectPlayers=3;#CoopMap("training")
+wait server players>=3 -t 90s
+wait client1 players>=3 -t 120s
+wait client2 players>=3 -t 120s
+sleep 15s
+expect-netlog server voice:.by.IP,.players.reach.us.on.UDP.50001 5s
+expect-netlog client1 voice:.by.IP,.through.our.server 5s
+expect-netlog client2 voice:.by.IP,.through.our.server 5s
+cmd client1 coop_voice test 6000
+sleep 2500ms
+lua server function T_Who() local n=0 for k,v in COOP_VoiceTalk do if strsub(k,1,1)=="0" and not v.off then n=n+1 end end return n end
+lua client2 function T_Who() local n=0 for k,v in COOP_VoiceTalk do if strsub(k,1,1)=="0" and not v.off then n=n+1 end end return n end
+lua client1 function T_Who() local n=0 for k,v in COOP_VoiceTalk do if strsub(k,1,1)=="0" and not v.off then n=n+1 end end return n end
+expect server T_Who() => 1
+expect client2 T_Who() => 1
+expect client1 T_Who() => 0
+expect-netlog server voice:.a.player.by.IP,.127.0.0.1,.id.0 5s
+expect-netlog server voice:.+.talks 5s
+expect-netlog client2 voice:.+.talks 5s
+expect-netlog client1 voice:.test.done,.(29[0-9]|30[0-9]).packets.sent 15s
+sleep 2s
+cmd server coop_voice status
+cmd client2 coop_voice status
+cmd client1 coop_voice status
+expect-netlog server voice.on,.*played.(2[89][0-9]|30[0-9]) 5s
+expect-netlog client2 voice.on,.*played.(2[89][0-9]|30[0-9]) 5s
+expect-netlog client1 voice.on,.*sent.(29[0-9]|30[0-9]),.played.0 5s
+expect-no-events
+down
