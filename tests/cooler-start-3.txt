@@ -1,0 +1,21 @@
+# Cooler with three players: the map start stays quiet. The last player to come in lands on the
+# heads of the others at the spawn spot and slides off; its footsteps (AI:SoundEvent, radius 2)
+# reached Mutant_fool_archive_1, a big mutant 11 m away at the end of its patrol: it walked over
+# to the sound and, once the wait was over, saw the players 3.5 m away and killed them one by one
+# with its claws, even with COOP_God=1 (found 2026-12-06, docs/findings.md; ai_ignoreplayer hides
+# the players from the AI's eyes, not from its ears). tests/cooler-start.txt has two players.
+# Run from the repo root: tools/bin/harness.exe test tests/cooler-start-3.txt
+up -mode host -map cooler -clients 2 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=3;#CoopMap("cooler")
+wait server players>=3 -t 60s
+wait client1 players>=3 -t 150s
+wait client2 players>=3 -t 150s
+sleep 20s
+lua server T_M=System:GetEntityByName("Mutant_fool_archive_1")
+# the mutant heard nothing: no attention target, still on its patrol
+expect server tostring(AI:GetAttentionTargetOf(T_M.id)).." "..T_M.Behaviour.Name => nil Job_PatrolLinear
+expect server (_localplayer.cnt.health > 0) and 1 => 1
+expect server (Harness:Player("client1").cnt.health > 0) and 1 => 1
+expect server (Harness:Player("client2").cnt.health > 0) and 1 => 1
+expect server tonumber(getglobal("ai_ignoreplayer")) => 0
+expect-no-events
+down
