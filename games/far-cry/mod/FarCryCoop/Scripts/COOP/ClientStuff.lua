@@ -43,6 +43,7 @@ function ClientStuff:OnInit()
 	CoopHeliSeats();
 	CoopWrapSaveScreen(); -- a checkpoint with the Esc menu open (COOP SaveScreen.lua)
 	CoopGuardEntityAnims();
+	CoopFixLifts();
 	if (not Game:IsServer()) then CoopMaterialFixes("C"); end -- the host sets them in GameRules:OnUpdate
 	CoopMonEvent("C", "map");
 	COOP_LoadMenu, COOP_LoadMenuT = 1, nil; -- the menu the engine opens after the load (CoopHideLoadMenu)
@@ -1001,6 +1002,68 @@ function CoopGuardEntityAnims()
 				if (old) then
 					e[name] = function(self, a, b) if (COOP_EAnimFromServer) then return %old(self, a, b); end end
 				end
+			end
+		end
+	end
+end
+
+-- Lifts on a client (AutomaticElevator): not network entities (their OnInit: NetPresent(nil)), so
+-- a client's copy runs its own ride (its Client states, the event chain fires there too) and only
+-- the end of it comes from the server (Idle). Two things went wrong there (2026-12-06,
+-- tests/lift-ride-client.txt, docs/findings.md; Archive's end lift: 16 m down, 3 m/s):
+-- - its OnUpdate comes once a physics step, dt 0.01, and a client with a slow frame got fewer
+--   steps than the time passed (177 in 5.4 s): its physics, players on the lift too, ran slower,
+--   and the server's Idle stopped the cabin 5.3 m into its 16, for good. Moving the cabin by the
+--   time instead left the players on it behind: it sank away under them and its roof went
+--   through them (they ended on it). So the ride goes on at the client's own pace to its end;
+-- - Idle sets no velocity on the physics, which the ride gave 3 m/s: the cabin went on sinking,
+--   to z 14 from 71 in 25 s. At the end of the ride it is put there and stopped.
+-- The tables are the class's, shared by its entities: wrapped once.
+function CoopLiftEnd(self)
+	local d, s = self.Properties.Direction, self.Distance * self.MoveDir;
+	self:SetPos({x = d.X * s + self.base_pos.x, y = d.Y * s + self.base_pos.y, z = d.Z * s + self.base_pos.z});
+	self:SetPhysicParams(PHYSICPARAM_VELOCITY, {v = {x = 0, y = 0, z = 0}});
+end
+function CoopFixLifts()
+	if (Game:IsServer()) then return; end
+	for i, e in System:GetEntities() do
+		local c = e.classname == "AutomaticElevator" and e.Client;
+		if (c and c.Idle and c.Opening and c.Closing and not c.COOP_LiftFixed) then
+			c.COOP_LiftFixed = 1;
+			local open, close = c.Opening.OnBeginState, c.Closing.OnBeginState;
+			c.Opening.OnBeginState = function(self) self.COOP_LiftMove = 1; self.COOP_LiftRest = nil; return %open(self); end
+			c.Closing.OnBeginState = function(self) self.COOP_LiftMove = -1; self.COOP_LiftRest = nil; return %close(self); end
+			local idle = c.Idle.OnBeginState;
+			c.Idle.OnBeginState = function(self)
+				local m = self.COOP_LiftMove;
+				self.COOP_LiftMove = nil;
+				local r = %idle(self);
+				if (m and self.base_pos and self.MoveDir and self.Distance) then -- the end of a ride (not the map start)
+					if ((m > 0 and self.Distance < self.Properties.MovingDistance) or (m < 0 and self.Distance > 0)) then
+						self.COOP_LiftRest = m; -- not there yet here: on with the ride (Idle.OnUpdate)
+						self:SetVelocity(m);
+					else
+						CoopLiftEnd(self);
+					end
+				end
+				return r;
+			end
+			c.Idle.OnUpdate = function(self, dt)
+				local m = self.COOP_LiftRest;
+				if (not m) then return; end
+				local stop = nil;
+				self.Distance = self.Distance + m * abs(dt * self.Properties.MovingSpeed);
+				if (self.Distance >= self.Properties.MovingDistance) then self.Distance = self.Properties.MovingDistance; stop = 1; end
+				if (self.Distance <= 0) then self.Distance = 0; stop = 1; end
+				if (stop) then
+					self.COOP_LiftRest = nil;
+					self:SetVelocity(0);
+					CoopLiftEnd(self);
+					return;
+				end
+				local d, s = self.Properties.Direction, self.Distance * self.MoveDir;
+				self:SetPos({x = d.X * s + self.base_pos.x, y = d.Y * s + self.base_pos.y, z = d.Z * s + self.base_pos.z});
+				self:SetPhysicParams(PHYSICPARAM_VELOCITY, self.Velocity);
 			end
 		end
 	end
