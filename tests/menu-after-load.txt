@@ -4,8 +4,8 @@
 # game" (owner, 2026-12-05: "вместо игры сразу меню Escape, надо нажимать постоянно"). The harness
 # hides the menu after the first load only (supervisor waitLevel), so the map change and the
 # reconnect are what is checked here. Esc must still open the menu afterwards.
-# OPEN (2026-12-06): two fixes that closed the menu from Lua made tests/cooler-start.txt red 2 of 4
-# and 2 of 5 (a mutant saw the players at the start; 0 of 5 without), rolled back (findings.md).
+# The menu closes itself (COOP ClientStuff, CoopHideLoadMenu). Rolled back once on 2026-12-06 for a
+# red tests/cooler-start.txt, which was the players' noise at the start (findings.md).
 # Run from the repo root: tools/bin/harness.exe test tests/menu-after-load.txt
 up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
 wait server players>=2 -t 90s
