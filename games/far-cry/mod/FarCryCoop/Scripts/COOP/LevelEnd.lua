@@ -83,6 +83,17 @@ function CoopExitOpener()
 	return c;
 end
 
+-- Exit zones set by hand, per map (COOP_Map) and the name of the trigger the opener walked into
+-- (the first of the chain to the mission end): x1..x2, y1..y2 along the world axes, z = the floor. For a trigger the players pass through on their way somewhere else,
+-- where the opener's square is the wrong place. Archive: AreaTrigger12 is a shape the end lift's
+-- cabin (AutomaticElevator12, COOP gamerules COOP_GATES) goes through on its way down, z 76-79;
+-- around the opener's feet there only those within 3 m of him counted, and only for the second
+-- the cabin was there, so two players waited for the whole countdown on the floor below (2026-12-06,
+-- tests/archive-lift-exit.txt). The zone is the cabin's floor down there.
+COOP_EXIT_ZONES = {
+	archive = {AreaTrigger12 = {x1 = 313.0, y1 = 1134.5, x2 = 318.5, y2 = 1141.0, z = 71.1}},
+}
+
 -- From CoopStartLevel (the mission end, on the server): 1 when the exit takes over the level
 -- change, nil to change it now.
 function CoopExitOpen(map)
@@ -96,10 +107,16 @@ function CoopExitOpen(map)
 		x.hx = max(c.hx, x.hx); -- one by one (Lua 4, see CoopAimedPlayer)
 		x.hy = max(c.hy, x.hy);
 	end
+	local m = COOP_EXIT_ZONES[strlower(tostring(COOP_Map))];
+	local z = m and m[c.name];
+	if (z) then
+		x.x, x.y, x.z = (z.x1 + z.x2) / 2, (z.y1 + z.y2) / 2, z.z;
+		x.hx, x.hy = (z.x2 - z.x1) / 2 + 0.5, (z.y2 - z.y1) / 2 + 0.5;
+	end
 	-- the opener is in, on the spot he set it off from (counted by his body there, the zone by feet)
 	x.hold[c.P.id] = {x = c.x, y = c.y, z = c.z, P = c.P};
 	COOP_Exit = x;
-	CoopMonEvent("S", format("exit open by %s (%s) at %.1f,%.1f,%.1f, %.0f x %.0f m, %d s", c.P:GetName(), c.name, x.x, x.y, x.z, x.hx * 2, x.hy * 2, COOP_ExitTime));
+	CoopMonEvent("S", format("exit open by %s (%s) from %.1f,%.1f,%.1f at %.1f,%.1f,%.1f, %.0f x %.0f m, %d s", c.P:GetName(), c.name, c.x, c.y, c.z, x.x, x.y, x.z, x.hx * 2, x.hy * 2, COOP_ExitTime));
 	CoopExitTick(); -- more than half there already (alone): the level changes at once
 	return 1;
 end
