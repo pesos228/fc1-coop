@@ -8,6 +8,14 @@
 //   (8 bytes; the host writes in who sent it, so nobody speaks for another), name length, name (the
 //   in-game name, from Lua: coop_voice name; only shown), data.
 //   Loop transport (steam_loop.txt, the harness): a second UDP socket on the loop port + 1000.
+//   By IP (a game joined by address on a LAN or a VPN, not over Steam; playtest 2026-11-24 item
+//   13): UDP on the game's port + 1000 (the host's 50001). Who plays with whom comes from the
+//   game's own packets (CryNetwork's sendto, lan.c: voiceGameSent): a client sends to its server
+//   while it is in its game, the host sends to its players. A client says hello every second (the
+//   host learns where it is before it talks) and sends its voice there; the host takes packets
+//   only from the addresses of its players' machines, plays them and sends them on to everybody
+//   else, Steam players too. The speaker's id: the SteamID it says, or its port where that is
+//   another's (one Steam account on several games: the harness).
 //   Playback: waveOut, a stream per speaker, V_RATE mono 16-bit; a new burst starts behind 60 ms of
 //   silence, so late packets do not cut it.
 //   Lua: CoopVoice_Talk(id, name, 1|0, avatar) when a speaker starts / stops (the "on" again every
@@ -182,7 +190,7 @@ static int avWrite(int img, const char *hex) // the Steam image as an uncompress
 static const char *avatar(U64 id, const char *name) // the avatar's name for Lua if written, else ""; asks for it
 {
 	int i, free = -1;
-	if (g_sLoop || !SmallAvatar || !g_sutils || !ImageSize || !ImageRGBA)
+	if (g_sLoop || !SmallAvatar || !g_sutils || !ImageSize || !ImageRGBA || (id && !HI(id))) // HI 0: a port, not a SteamID (by IP)
 		return "";
 	for (i = 0; i < V_AV; i++) {
 		if (g_av[i].state && g_av[i].id == id) {
@@ -385,6 +393,212 @@ static void voicePlay(U64 id, const BYTE *p, int n) // a checked packet of the s
 	}
 }
 
+// ---- by IP ----
+#define V_GAME_DST 32   // the game's recent destinations
+#define V_IP_PEERS 16
+#define V_IP_IDLE 10000 // ms: a player's machine the game sent nothing to / a peer not heard from
+#define LAN_PORT_N 0x2e16 // 5678, network order: the LAN search (lan.c)
+#define V_IP_FLOW 20     // packets to one place within V_ALIVE of each other: a game, not a search answer or a ping
+#define V_IP_KEEP 30000 // ms: a client keeps its voice socket (and port) that long without game packets (a map load)
+static struct { DWORD ip, last; WORD port; int n; } g_gameDst[V_GAME_DST]; // network order; written by the game's thread only
+static struct { DWORD ip, last; WORD port; U64 id; } g_ipPeer[V_IP_PEERS]; // host: players talking by IP
+static SOCKET g_vIpSock = (SOCKET)-1;
+static int g_vIpPort;            // what g_vIpSock is bound to: the host's voice port, or 0 (a client's)
+static DWORD g_vSrvIp, g_vHello; // client: its server's address (network order), our last hello
+static WORD g_vSrvPort;
+static DWORD g_vIpLog, g_vIpTry;
+static int (__stdcall *pWSAIoctl)(SOCKET, DWORD, void *, DWORD, void *, DWORD, DWORD *, void *, void *);
+// CryNetwork sent a packet to (ip, port), network order (lan.c hLanSendTo, the game's thread; the
+// LAN search's own multicast and broadcast copies go past it): counted while they keep coming
+static void voiceGameSent(DWORD ip, WORD port)
+{
+	DWORD now = GetTickCount();
+	int i, old = -1;
+	if (!ip || (ip & 0xf0) == 0xe0 || port == LAN_PORT_N) // multicast, the LAN search
+		return;
+	for (i = 0; i < V_GAME_DST; i++) {
+		if (g_gameDst[i].ip == ip && g_gameDst[i].port == port) {
+			g_gameDst[i].n = (int)(now - g_gameDst[i].last) < V_ALIVE ? g_gameDst[i].n + 1 : 1;
+			g_gameDst[i].last = now;
+			return;
+		}
+		if (old < 0 || !g_gameDst[i].ip || (g_gameDst[old].ip && (int)(g_gameDst[old].last - g_gameDst[i].last) > 0))
+			old = i; // an empty one first, else the oldest
+	}
+	g_gameDst[old].n = 0;
+	g_gameDst[old].last = now;
+	g_gameDst[old].port = port;
+	g_gameDst[old].ip = ip;
+}
+static int gameFlow(int i, DWORD now, int within) // the game plays with that place: packets keep going there
+{
+	return g_gameDst[i].ip && g_gameDst[i].n >= V_IP_FLOW && (int)(now - g_gameDst[i].last) < within;
+}
+static int gameSentTo(DWORD ip, DWORD now) // the game plays with that machine (lately)
+{
+	int i;
+	for (i = 0; i < V_GAME_DST; i++)
+		if (g_gameDst[i].ip == ip && gameFlow(i, now, V_IP_IDLE))
+			return 1;
+	return 0;
+}
+static int steamGame(DWORD now) // a client in a game over Steam (g_host stays set after it)
+{
+	return g_host && (int)(now - g_hostLast) < V_ALIVE;
+}
+// in a game joined by IP (within ms of its last packet to its server): its server's address in
+// g_vSrvIp/Port
+static int ipClient(DWORD now, int within)
+{
+	int i, best = -1;
+	if (g_up || g_sLoop || steamGame(now))
+		return 0;
+	for (i = 0; i < V_GAME_DST; i++)
+		if (gameFlow(i, now, within) && (best < 0 || (int)(g_gameDst[i].last - g_gameDst[best].last) > 0))
+			best = i;
+	if (best < 0)
+		return 0;
+	g_vSrvIp = g_gameDst[best].ip;
+	g_vSrvPort = g_gameDst[best].port;
+	return 1;
+}
+static SOCKET udpAny(int port) // on every interface, non-blocking (port 0: any); -1 if taken
+{
+	SOCKET s = pSocket(2, 2, 17);
+	Addr a = addr(0, port);
+	DWORD on = 1, off = 0, got = 0;
+	if (s == (SOCKET)-1)
+		return s;
+	if (pBind(s, &a, sizeof a)) {
+		pClose(s);
+		return (SOCKET)-1;
+	}
+	pIoctl(s, 0x8004667e, &on);
+	// a packet to a player who has left brings an ICMP "port unreachable", and Windows then fails
+	// the next recvfrom (WSAECONNRESET): SIO_UDP_CONNRESET off
+	if (!pWSAIoctl)
+		pWSAIoctl = (int(__stdcall *)(SOCKET, DWORD, void *, DWORD, void *, DWORD, DWORD *, void *, void *))GetProcAddress(LoadLibraryA("ws2_32.dll"), "WSAIoctl");
+	if (pWSAIoctl)
+		pWSAIoctl(s, 0x9800000C, &off, 4, 0, 0, &got, 0, 0);
+	return s;
+}
+static void ipSend(DWORD ip, WORD port, const BYTE *p, int n) // network order
+{
+	Addr a;
+	memset(&a, 0, sizeof a);
+	a.family = 2;
+	a.ip = ip;
+	a.port = port;
+	pSendTo(g_vIpSock, (const char *)p, n, 0, &a, sizeof a);
+}
+static WORD portPlus(WORD port, int k) // a network-order port + k
+{
+	int h = ((port & 0xff) << 8 | port >> 8) + k;
+	return (WORD)(((h & 0xff) << 8) | ((h >> 8) & 0xff));
+}
+static void voiceReceived(U64 from, BYTE *p, int n);
+static int isPeer(U64 id);
+static int ipPeerId(U64 id) // host: a player talking by IP has that id
+{
+	int i;
+	DWORD now = GetTickCount();
+	for (i = 0; i < V_IP_PEERS; i++)
+		if (g_ipPeer[i].ip && (int)(now - g_ipPeer[i].last) < V_IP_IDLE && g_ipPeer[i].id == id)
+			return 1;
+	return 0;
+}
+static int ipPeer(const Addr *a, const BYTE *p, int n, DWORD now) // host: the peer at a, made on its first packet; -1 if none
+{
+	int i, k, free = -1;
+	U64 id;
+	if (!gameSentTo(a->ip, now))
+		return -1;
+	for (i = 0; i < V_IP_PEERS; i++) {
+		if (g_ipPeer[i].ip == a->ip && g_ipPeer[i].port == a->port && (int)(now - g_ipPeer[i].last) < V_IP_IDLE)
+			return i;
+		if (free < 0 && (!g_ipPeer[i].ip || (int)(now - g_ipPeer[i].last) >= V_IP_IDLE))
+			free = i;
+	}
+	if (n < 10 || !((p[0] == 'H' && p[1] == 'I') || p[0] == 'V'))
+		return -1;
+	memcpy(&id, p + 2, 8);
+	for (i = 0; i < V_IP_PEERS && HI(id); i++) // the same player from a new port (its socket was made again): its record
+		if (g_ipPeer[i].ip == a->ip && g_ipPeer[i].id == id && (int)(now - g_ipPeer[i].last) < V_IP_IDLE) {
+			g_ipPeer[i].port = a->port;
+			return i;
+		}
+	if (free < 0)
+		return -1;
+	if (id == g_me || isPeer(id) || !HI(id))
+		id = 0;
+	for (k = 0; k < V_IP_PEERS && id; k++)
+		if (k != free && g_ipPeer[k].ip && (int)(now - g_ipPeer[k].last) < V_IP_IDLE && g_ipPeer[k].id == id)
+			id = 0;
+	if (!id) // its port: no Steam avatar for it (avatar: HI 0)
+		id = (U64)(((a->port & 0xff) << 8) | (a->port >> 8));
+	g_ipPeer[free].ip = a->ip;
+	g_ipPeer[free].port = a->port;
+	g_ipPeer[free].id = id;
+	g_ipPeer[free].last = now;
+	{
+		void *v[6];
+		static char line[120];
+		v[0] = (void *)(a->ip & 0xff); v[1] = (void *)((a->ip >> 8) & 0xff); v[2] = (void *)((a->ip >> 16) & 0xff); v[3] = (void *)(a->ip >> 24);
+		v[4] = (void *)HI(id); v[5] = (void *)LO(id);
+		wvsprintfA(line, "voice: a player by IP, %d.%d.%d.%d, id %x%08x", (va_list)v);
+		logf("%s", line);
+	}
+	return free;
+}
+static void ipTick(DWORD now) // the socket, hellos and what came in
+{
+	Addr from;
+	int len, n, want = g_up ? SV_PORT + V_PORT_OFS : (g_vOn && ipClient(now, V_IP_KEEP)) ? -1 : 0;
+	if (g_sLoop)
+		return;
+	if (g_vIpSock != (SOCKET)-1 && (want == 0 || (want > 0) != (g_vIpPort > 0))) { // not hosting / joined any more, or the other way round
+		pClose(g_vIpSock);
+		g_vIpSock = (SOCKET)-1;
+	}
+	if (want == 0)
+		return;
+	if (g_vIpSock == (SOCKET)-1) {
+		if ((int)(now - g_vIpTry) < 5000)
+			return;
+		g_vIpTry = now;
+		g_vIpPort = want > 0 ? want : 0;
+		if ((g_vIpSock = udpAny(g_vIpPort)) == (SOCKET)-1) {
+			if ((int)(now - g_vIpLog) > 60000) {
+				g_vIpLog = now;
+				logf("voice: UDP port %d for voice by IP is taken", g_vIpPort);
+			}
+			return;
+		}
+		logf(want > 0 ? "voice: by IP, players reach us on UDP %d" : "voice: by IP, through our server's port + %d", want > 0 ? want : V_PORT_OFS);
+	}
+	if (want < 0 && (int)(now - g_vHello) >= 1000 && ipClient(now, V_ALIVE)) { // client: here we are
+		BYTE h[10];
+		g_vHello = now;
+		h[0] = 'H';
+		h[1] = 'I';
+		memcpy(h + 2, &g_me, 8);
+		ipSend(g_vSrvIp, portPlus(g_vSrvPort, V_PORT_OFS), h, 10);
+	}
+	len = sizeof from;
+	while ((n = pRecvFrom(g_vIpSock, (char *)g_buf, sizeof g_buf, 0, &from, &len)) > 0) {
+		len = sizeof from;
+		if (g_up) {
+			int i = ipPeer(&from, g_buf, n, now);
+			if (i < 0)
+				continue;
+			g_ipPeer[i].last = now;
+			if (n > 0 && g_buf[0] == 'V')
+				voiceReceived(g_ipPeer[i].id, g_buf, n);
+		} else if (from.ip == g_vSrvIp && from.port == portPlus(g_vSrvPort, V_PORT_OFS))
+			voiceReceived(1, g_buf, n); // 1: our server by IP
+	}
+}
+
 // ---- transport ----
 static void voiceSendTo(U64 to, const BYTE *p, int n)
 {
@@ -406,12 +620,21 @@ static void voiceSendTo(U64 to, const BYTE *p, int n)
 static int voiceSend(const BYTE *p, int n, U64 except) // to everybody in the game but except; how many
 {
 	int i, sent = 0;
+	DWORD now = GetTickCount();
 	if (g_up) {
 		for (i = 0; i < MAX_PEERS; i++)
 			if (g_peers[i].s != (SOCKET)-1 && g_peers[i].id != except) {
 				voiceSendTo(g_peers[i].id, p, n);
 				sent++;
 			}
+		for (i = 0; i < V_IP_PEERS && g_vIpSock != (SOCKET)-1; i++)
+			if (g_ipPeer[i].ip && (int)(now - g_ipPeer[i].last) < V_IP_IDLE && g_ipPeer[i].id != except) {
+				ipSend(g_ipPeer[i].ip, g_ipPeer[i].port, p, n);
+				sent++;
+			}
+	} else if (g_vIpSock != (SOCKET)-1 && except != 1 && ipClient(now, V_ALIVE)) {
+		ipSend(g_vSrvIp, portPlus(g_vSrvPort, V_PORT_OFS), p, n);
+		sent = 1;
 	} else if (g_host && g_host != except) {
 		voiceSendTo(g_host, p, n);
 		sent = 1;
@@ -436,12 +659,12 @@ static void voiceReceived(U64 from, BYTE *p, int n)
 	if (n < V_HDR + 1 || n > V_MAXPKT || p[0] != 'V' || (p[1] != 'S' && p[1] != 'P') || p[10] > 20 || n < V_HDR + p[10] + 1)
 		return;
 	if (g_up) { // host: from one of our players only, as itself; send it on to the others
-		if (!isPeer(from))
+		if (!isPeer(from) && !ipPeerId(from))
 			return;
 		memcpy(p + 2, &from, 8);
 		voiceSend(p, n, from);
 		id = from;
-	} else if (from == g_host) {
+	} else if (from == g_host || from == 1) { // over Steam, or our server by IP (ipTick checked the address)
 		memcpy(&id, p + 2, 8);
 		if (id == me)
 			return;
@@ -480,7 +703,7 @@ static int keyDown(void) // the talk key, while the game's window is in front
 }
 static int inGame(DWORD now) // a running co-op game to talk to
 {
-	return g_up || (g_host && (int)(now - g_hostLast) < V_ALIVE);
+	return g_up || steamGame(now) || ipClient(now, V_ALIVE);
 }
 static void voiceTick(void)
 {
@@ -571,6 +794,7 @@ static void voiceTick(void)
 				Release(msgs[i]);
 			}
 	}
+	ipTick(now);
 	if (!g_sLoop)
 		avatarTick();
 	// speakers that went quiet

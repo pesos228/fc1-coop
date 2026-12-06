@@ -62,6 +62,8 @@ static int __stdcall hLanSendTo(SOCKET s, const char *buf, int len, int flags, c
 {
 	const Addr *t = (const Addr *)to;
 	int r = oLanSendTo(s, buf, len, flags, to, tolen);
+	if (t && tolen >= 16 && r > 0)
+		voiceGameSent(t->ip, t->port); // voice.c: who we play with by IP
 	if (t && tolen >= 16 && t->ip == LAN_GROUP && t->port == LAN_PORT) { // a LAN search
 		DWORD a[LAN_MAX], m[LAN_MAX], on = 1, any = 0;
 		int i, n = lanAddrs(a, m), sent = 0;
