@@ -39,15 +39,13 @@ expect-log server gate.ProximityTrigger53.fired.by.*brought.1,.respawn.at.315.8,
 sleep 12s
 expect server format("%.0f", T_E:GetPos().z) => 71
 expect server (_localplayer:GetPos().z < 75) and 1 or T_P(_localplayer:GetName()) => 1
-# the clients went down, not left up there (z 87) or pulled back by the teleport watch: below
-# 80, not on the floor (71.1): a client riding a lift may end on the cabin's roof (75.9), an open
-# problem of its own, tests/lift-ride-client.txt
-expect server (Harness:Player("client1"):GetPos().z < 80) and 1 or T_P("client1") => 1
-expect server (Harness:Player("client2"):GetPos().z < 80) and 1 or T_P("client2") => 1
+# the clients went down with it, not left up there (z 87) or pulled back by the teleport watch
+expect server (Harness:Player("client1"):GetPos().z < 75) and 1 or T_P("client1") => 1
+expect server (Harness:Player("client2"):GetPos().z < 75) and 1 or T_P("client2") => 1
 # still down there once the teleport watch is over (8 s after arrival)
 sleep 10s
-expect server (Harness:Player("client2"):GetPos().z < 80) and 1 or T_P("client2") => 1
-expect client2 (_localplayer:GetPos().z < 80) and 1 or 0 => 1
+expect server (Harness:Player("client2"):GetPos().z < 75) and 1 or T_P("client2") => 1
+expect client2 (_localplayer:GetPos().z < 75) and 1 or 0 => 1
 expect server (_LastCheckPPos.z < 75) and 1 or format("%.1f", _LastCheckPPos.z) => 1
 expect-no-events
 down
