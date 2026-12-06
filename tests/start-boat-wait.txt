@@ -1,0 +1,42 @@
+# Fort, listen host + 1 client while the map start waits for a third player: the client who is in
+# gets a boat of his own at once and sits in it through the wait, and the start keeps him there.
+# Before 2026-12-06 the start boats were handed out only after the wait: the client spawned on the
+# host's spot in Zodiac0, slid off into the sea and stood under water for up to 90 s (owner saw it
+# in a run, 2026-12-06; runs/20261206-202646).
+# Run from the repo root: tools/bin/harness.exe test tests/start-boat-wait.txt
+up -mode host -map fort -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=3;#CoopMap("fort")
+wait server players>=2 -t 120s
+wait client1 players>=2 -t 300s
+sleep 10s
+lua server COOP_God=1
+lua server function T_V(P) return P.theVehicle and P.theVehicle.classname=="InflatableBoat" and P.theVehicle.driverT.entity==P and 1 or 0 end
+# still waiting for the third player
+expect server COOP_WaitDone and 1 or 0 => 0
+expect server _localplayer.theVehicle and _localplayer.theVehicle:GetName() or "none" => Zodiac0
+expect server T_V(Harness:Player("client1")) => 1
+expect client1 _localplayer.theVehicle and _localplayer.theVehicle.classname or "none" => InflatableBoat
+expect client1 _localplayer.theVehicle and _localplayer.theVehicle:GetName() ~= "Zodiac0" and 1 or 0 => 1
+# on the water, not under it (the sea is at 15.9 there)
+expect client1 _localplayer:GetPos().z > 15 and 1 or 0 => 1
+lua server T_B=Harness:Player("client1").theVehicle.id
+sleep 5s
+expect server T_V(Harness:Player("client1")) => 1
+expect server Harness:Player("client1").theVehicle.id == T_B and 1 or 0 => 1
+# the host drives off 35 m (astern, open sea) during the wait: the hold lets a start boat's driver
+# go, and the start's gather does not pull the client out of his boat to the host's far spot
+# (review 2026-12-06)
+lua server local a=_localplayer.theVehicle:GetAngles().z*3.14159/180 local p=_localplayer.theVehicle:GetPos() local x,y,z=p.x,p.y,p.z _localplayer.theVehicle:SetPos({x=x-sin(a)*35,y=y+cos(a)*35,z=z})
+sleep 3s
+expect server _localplayer.theVehicle and _localplayer.theVehicle:GetName() or "none" => Zodiac0
+lua server function T_Gap(a,b) local p=a.theVehicle:GetPos() local px,py=p.x,p.y local q=b.theVehicle:GetPos() return sqrt((px-q.x)*(px-q.x)+(py-q.y)*(py-q.y)) end
+expect server T_Gap(_localplayer,Harness:Player("client1"))>30 and 1 or 0 => 1
+# the start (host's coop_start): the client stays in his boat
+lua server COOP_ForceStart=1
+sleep 5s
+expect server COOP_WaitDone and 1 or 0 => 1
+expect server T_V(Harness:Player("client1")) => 1
+expect server Harness:Player("client1").theVehicle.id == T_B and 1 or 0 => 1
+expect server _localplayer.theVehicle and _localplayer.theVehicle:GetName() or "none" => Zodiac0
+expect client1 _localplayer.theVehicle and _localplayer.theVehicle:GetName() ~= "Zodiac0" and 1 or 0 => 1
+expect-no-events
+down
