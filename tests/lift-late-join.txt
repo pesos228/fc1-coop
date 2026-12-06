@@ -1,0 +1,39 @@
+# A lift is where the server's is for a player who comes in after its ride. Archive's end lift
+# (AutomaticElevator12, 16 m down): a lift is not a network entity, a client's copy rides on its own
+# and only a change of state comes from the server. A client who came in with the lift down saw it
+# up (both Idle, nothing came; 2026-12-06, docs/findings.md, "Лифты у клиента").
+# The second press below starts no ride here (no second LIFT in the runs of 2026-12-06): it only
+# checks that the lift stays down and Idle, not the case of a call of a lift already there.
+# Run from the repo root: tools/bin/harness.exe test tests/lift-late-join.txt
+up -mode host -map archive -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("archive")
+wait server players>=2 -t 60s
+wait client1 players>=2 -t 150s
+sleep 10s
+lua server COOP_God=1
+# the mission's end down there is off: with all in it the next map loads at once
+lua server System:GetEntityByName("AreaTrigger12"):Event_Disable()
+lua server CoopMovePlayer(_localplayer, {x=318.6,y=1137.6,z=87.4}, {x=0,y=0,z=0})
+lua server CoopMovePlayer(Harness:Player("client1"), {x=315,y=1139.5,z=87.4}, {x=0,y=0,z=0})
+sleep 10s
+expect server Harness:Use() => ok
+sleep 15s
+expect server format("%.0f", System:GetEntityByName("AutomaticElevator12"):GetPos().z) => 71
+expect client1 format("%.0f", System:GetEntityByName("AutomaticElevator12"):GetPos().z) => 71
+# the button again, the lift down: it stays there, Idle on the server and on the client
+lua server CoopMovePlayer(_localplayer, {x=318.6,y=1137.6,z=71.4}, {x=0,y=0,z=0})
+sleep 3s
+lua server Harness:Use()
+sleep 5s
+expect server System:GetEntityByName("AutomaticElevator12"):GetState() => Idle
+expect server format("%.0f", System:GetEntityByName("AutomaticElevator12"):GetPos().z) => 71
+expect client1 System:GetEntityByName("AutomaticElevator12"):GetState() => Idle
+expect client1 format("%.0f", System:GetEntityByName("AutomaticElevator12"):GetPos().z) => 71
+# the client comes back: his copy of the map starts with the lift up
+cmd client1 reconnect
+sleep 5s
+wait client1 players>=2 -t 150s
+sleep 8s
+expect client1 format("%.0f", System:GetEntityByName("AutomaticElevator12"):GetPos().z) => 71
+expect client1 System:GetEntityByName("AutomaticElevator12"):GetState() => Idle
+expect-no-events
+down
