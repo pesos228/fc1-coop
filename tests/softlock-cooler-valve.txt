@@ -51,6 +51,6 @@ expect server T_V.bTriggered => 1
 expect server T_D51.bLocked => 1
 sleep 4s
 expect server T_Walk("client2") => 1
-expect server (_LastCheckPPos.y > 1073) and 1 or _LastCheckPPos.y => 1
+expect server format("%.1f %.1f", _LastCheckPPos.x, _LastCheckPPos.y) => 322.0 1074.5
 expect-no-events
 down
