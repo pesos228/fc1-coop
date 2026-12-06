@@ -2177,12 +2177,33 @@ end
 COOP_ExpectPlayers = COOP_ExpectPlayers or 1;
 COOP_ExpectTimeout = COOP_ExpectTimeout or 120;
 COOP_WaitDone, COOP_WaitHold, COOP_WaitMsgAt = nil, {}, nil; -- this file runs on every map load: every map start waits
+-- The waiting players make no noise for the AI, and for COOP_QUIET_AFTER_WAIT seconds after the
+-- start: ai_ignoreplayer hides them from the AI's eyes, not from its ears. Everybody spawns on
+-- the same spot, a player who comes in lands on the others' heads and slides off, and its
+-- footsteps (BasicPlayer: AI:SoundEvent) got through. On Cooler they brought a big mutant 11 m
+-- away (Mutant_fool_archive_1) to the spawn spot; once the wait was over it saw the players 3.5 m
+-- away and killed them one by one (2026-12-06, tests/cooler-start-3.txt: 3 of 5 runs). The
+-- start's gather (CoopGather, on the host's spot) stacks them once more, hence the time after.
+COOP_QUIET_AFTER_WAIT = 5;
+COOP_QuietUntil = nil; -- _time restarts with every map load
+if (AI and not COOP_OrigSoundEvent) then COOP_OrigSoundEvent = AI.SoundEvent; end
+if (COOP_OrigSoundEvent) then
+	AI.SoundEvent = function(self, id, pos, radius, threat, interest, source)
+		-- the AI takes the sound's source from the last argument (SDK ScriptObjectAI.cpp, SoundEvent);
+		-- the first one is not always an entity id: a shot passes its sound (BasicWeapon)
+		if ((not COOP_WaitDone or _time < (COOP_QuietUntil or 0)) and type(source) == "number") then
+			local e = System:GetEntity(source);
+			if (e and e.classname == "Player") then return; end
+		end
+		return COOP_OrigSoundEvent(self, id, pos, radius, threat, interest, source);
+	end
+end
 function CoopWaitOver()
 	if (COOP_WaitDone) then return 1; end
 	local list = CoopPlayers();
 	if (getn(list) == 0) then return; end
 	if (not (getn(list) >= COOP_ExpectPlayers or _time >= COOP_ExpectTimeout or COOP_ForceStart or COOP_PendingLoad)) then return; end
-	COOP_WaitDone, COOP_ForceStart = 1, nil;
+	COOP_WaitDone, COOP_ForceStart, COOP_QuietUntil = 1, nil, _time + COOP_QUIET_AFTER_WAIT;
 	if (COOP_WaitIgnore) then setglobal("ai_ignoreplayer", 0); COOP_WaitIgnore = nil; end
 	if (next(COOP_WaitHold) and getn(list) > 1 and not COOP_PendingLoad) then
 		CoopGather();
