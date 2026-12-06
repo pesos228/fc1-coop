@@ -1,0 +1,32 @@
+# A lift carries the clients standing in it down to its floor below. Archive's end lift
+# (AutomaticElevator12, 16 m down, 3 m/s on the server): on a client the cabin moves only by the
+# positions the server sends (no script of its own runs there), in jerks and late (client1's cabin
+# at 78.4 while the server's was down), and a client riding it ended on the cabin's roof, 4.8 m
+# above its floor, for good (runs/20261206-160823, found 2026-12-06, docs/findings.md).
+# OPEN (2026-12-06): not fixed yet.
+# Run from the repo root: tools/bin/harness.exe test tests/lift-ride-client.txt
+up -mode host -map archive -clients 2 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=3;#CoopMap("archive")
+wait server players>=3 -t 60s
+wait client1 players>=3 -t 150s
+wait client2 players>=3 -t 150s
+sleep 10s
+lua server COOP_God=1
+# the mission's end down there is off: with all in it the next map loads at once
+lua server System:GetEntityByName("AreaTrigger12"):Event_Disable()
+lua server function T_P(n) local p=Harness:Player(n):GetPos() return format("%.1f %.1f %.1f",p.x,p.y,p.z) end
+# all three in the cabin, the host at the button
+lua server CoopMovePlayer(_localplayer, {x=318.6,y=1137.6,z=87.4}, {x=0,y=0,z=0})
+lua server CoopMovePlayer(Harness:Player("client1"), {x=315,y=1139.5,z=87.4}, {x=0,y=0,z=0})
+lua server CoopMovePlayer(Harness:Player("client2"), {x=315,y=1136,z=87.4}, {x=0,y=0,z=0})
+sleep 10s
+expect server Harness:Use() => ok
+sleep 15s
+expect server format("%.0f", System:GetEntityByName("AutomaticElevator12"):GetPos().z) => 71
+# on the floor down there (71.1), on the server and on each client
+expect server (abs(Harness:Player("client1"):GetPos().z - 71.1) < 0.5) and 1 or T_P("client1") => 1
+expect server (abs(Harness:Player("client2"):GetPos().z - 71.1) < 0.5) and 1 or T_P("client2") => 1
+expect client1 format("%.0f", System:GetEntityByName("AutomaticElevator12"):GetPos().z) => 71
+expect client1 (abs(_localplayer:GetPos().z - 71.1) < 0.5) and 1 or format("%.1f", _localplayer:GetPos().z) => 1
+expect client2 (abs(_localplayer:GetPos().z - 71.1) < 0.5) and 1 or format("%.1f", _localplayer:GetPos().z) => 1
+expect-no-events
+down

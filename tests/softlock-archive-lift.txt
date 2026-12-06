@@ -1,0 +1,53 @@
+# Archive, listen host + 2 clients: the lift at the end of the map (AutomaticElevator12, button
+# ProximityTrigger53 in the cabin) must not leave anybody behind. The button closes the cabin door
+# (AutomaticDoor99, which then deactivates itself) and sends the cabin 16 m down, to the mission's
+# end (AreaTrigger12); nothing brings it back. In single player you ride it alone; in coop the one
+# who pressed rode down and the others stayed up there, the call button outside did nothing, until
+# the exit countdown ran out (found 2026-12-06, docs/findings.md). Now it is a gate (COOP_GATES,
+# COOP gamerules), as the Cooler valve: the button works only with more than half of the living
+# players in the cabin; then the others are brought into it, they ride down too and are not pulled
+# back up by the teleport watch, and the respawn point is the cabin's floor down there.
+# Run from the repo root: tools/bin/harness.exe test tests/softlock-archive-lift.txt
+up -mode host -map archive -clients 2 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=3;#CoopMap("archive")
+wait server players>=3 -t 60s
+wait client1 players>=3 -t 150s
+wait client2 players>=3 -t 150s
+sleep 10s
+lua server COOP_God=1
+lua server T_E=System:GetEntityByName("AutomaticElevator12")
+lua server function T_P(n) local p=Harness:Player(n):GetPos() return format("%.1f %.1f %.1f",p.x,p.y,p.z) end
+# the host at the button in the cabin, the clients in the corridor outside its door
+lua server CoopMovePlayer(_localplayer, {x=318.6,y=1137.6,z=87.4}, {x=0,y=0,z=0})
+lua server CoopMovePlayer(Harness:Player("client1"), {x=315,y=1128,z=87.3}, {x=0,y=0,z=180})
+lua server CoopMovePlayer(Harness:Player("client2"), {x=317,y=1128,z=87.3}, {x=0,y=0,z=180})
+sleep 8s
+expect server format("%.0f", T_E:GetPos().z) => 87
+# one of three: the cabin stays
+expect server Harness:Use() => ok
+sleep 6s
+expect server format("%.0f", T_E:GetPos().z) => 87
+# the mission's end down there is off here: with all in it the next map loads at once (seen:
+# runs/20261206-160321, exit "3 of 3 in" 4 s after the gate), and the teleport watch would not get
+# its 8 s
+lua server System:GetEntityByName("AreaTrigger12"):Event_Disable()
+# two of three: client1 in the cabin, the cabin goes down with all three
+lua server CoopMovePlayer(Harness:Player("client1"), {x=315,y=1139.5,z=87.4}, {x=0,y=0,z=0})
+sleep 8s
+expect server (Harness:Player("client2"):GetPos().y < 1130) and 1 or T_P("client2") => 1
+expect server Harness:Use() => ok
+expect-log server gate.ProximityTrigger53.fired.by.*brought.1,.respawn.at.315.8,1137.8,71.4 10s
+sleep 12s
+expect server format("%.0f", T_E:GetPos().z) => 71
+expect server (_localplayer:GetPos().z < 75) and 1 or T_P(_localplayer:GetName()) => 1
+# the clients went down, not left up there (z 87) or pulled back by the teleport watch: below
+# 80, not on the floor (71.1): a client riding a lift may end on the cabin's roof (75.9), an open
+# problem of its own, tests/lift-ride-client.txt
+expect server (Harness:Player("client1"):GetPos().z < 80) and 1 or T_P("client1") => 1
+expect server (Harness:Player("client2"):GetPos().z < 80) and 1 or T_P("client2") => 1
+# still down there once the teleport watch is over (8 s after arrival)
+sleep 10s
+expect server (Harness:Player("client2"):GetPos().z < 80) and 1 or T_P("client2") => 1
+expect client2 (_localplayer:GetPos().z < 80) and 1 or 0 => 1
+expect server (_LastCheckPPos.z < 75) and 1 or format("%.1f", _LastCheckPPos.z) => 1
+expect-no-events
+down

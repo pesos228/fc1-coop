@@ -1,0 +1,22 @@
+# Archive: the end lift takes the players down to the mission's end (AreaTrigger12, a shape the
+# cabin passes through on its way down), and the next map loads as soon as they are there. The
+# exit zone (COOP LevelEnd) was a 6 x 6 m square around the feet of the one who first came into
+# the trigger, 5 m up or down: that is mid-way down the shaft, so the others counted only if they
+# stood within 3 m of him for the second the cabin was there, and down on the floor (71.1) nobody;
+# two players at the button and by the far wall waited for the whole countdown (120 s) down there
+# (review 2026-12-06, docs/findings.md).
+# Run from the repo root: tools/bin/harness.exe test tests/archive-lift-exit.txt
+up -mode host -map archive -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("archive")
+wait server players>=2 -t 90s
+wait client1 players>=2 -t 180s
+sleep 10s
+lua server COOP_God=1
+# both in the cabin (the gate wants both), 5 m apart
+lua server CoopMovePlayer(_localplayer, {x=318.6,y=1137.6,z=87.4}, {x=0,y=0,z=0})
+lua server CoopMovePlayer(Harness:Player("client1"), {x=313.5,y=1140.5,z=87.4}, {x=0,y=0,z=0})
+sleep 10s
+expect server Harness:Use() => ok
+expect-log server exit.open.by 20s
+# down there in 7 s; the next map at once, not after the countdown
+wait server level=cooler -t 30s
+down
