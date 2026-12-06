@@ -1842,6 +1842,7 @@ COOP_DefaultOnClientDisconnect = GameRules.OnClientDisconnect; -- the single-pla
 function GameRules:OnClientDisconnect(server_slot)
 	if (COOP_SeqSent) then COOP_SeqSent[server_slot:GetId()] = nil; end -- a rejoin gets the sequences again (CoopSendSequences)
 	if (COOP_EAnimSent) then COOP_EAnimSent[server_slot:GetId()] = nil; end -- and the animations (CoopSendEntityAnims)
+	if (COOP_LiftSent) then COOP_LiftSent[server_slot:GetId()] = nil; end -- and the lifts (CoopSendLifts)
 	if (COOP_AttSent) then COOP_AttSent[server_slot:GetId()] = nil; end -- and what the AIs hold (CoopSendAttach)
 	-- turned away for its version (CoopSetVersion): it never played, its equipment from the last
 	-- game stays as it was (its fresh spawn's had replaced it, review 2026-11-19)
@@ -2344,6 +2345,7 @@ function GameRules:OnUpdate(DeltaTime)
 	CoopRun("start boats", CoopStartBoats)
 	CoopRun("wrap cutscene moves", CoopWrapCutsceneMoves)
 	CoopRun("wrap drop", CoopWrapDrop)
+	CoopRun("wrap lifts", CoopWrapLifts)
 	CoopRun("wait for players", CoopWaitTick)
 	CoopRun("map intro", CoopMapIntro)
 	CoopRun("boat seats", CoopBoatSeats)
@@ -2559,6 +2561,39 @@ function CoopSendEntityAnims(server_slot)
 	end
 end
 
+-- Lifts (AutomaticElevator) are not network entities: a client's copy rides on its own, only a
+-- change of state comes (COOP ClientStuff, CoopFixLifts). At the end of each ride the server says
+-- where it stopped ("LIFT <id> <distance>"), and a player who comes in later gets those not at
+-- their start ("... 1"), once per client and map: his copy of the map has every lift at its start,
+-- both Idle, and nothing came (Archive's end lift up after its ride, 2026-12-06,
+-- tests/lift-late-join.txt). The class's tables are shared by its entities: wrapped once.
+COOP_LiftDist, COOP_LiftSent = {}, {} -- entity id -> distance / server slot id -> 1; this file runs on every map load
+function CoopWrapLifts()
+	for i, e in System:GetEntities() do
+		local t = e.classname == "AutomaticElevator" and e.Server;
+		if (t and t.Idle and t.Idle.OnBeginState and not t.COOP_LiftWrapped) then
+			t.COOP_LiftWrapped = 1;
+			local idle = t.Idle.OnBeginState;
+			t.Idle.OnBeginState = function(self)
+				local r = %idle(self);
+				if (not self.DuringLoading and self.Distance) then -- not its OnReset at the map start
+					COOP_LiftDist[self.id] = self.Distance;
+					Server:BroadcastCommand(format("LIFT %d %.3f", self.id, self.Distance));
+				end
+				return r;
+			end
+		end
+	end
+end
+function CoopSendLifts(server_slot)
+	local id = server_slot:GetId();
+	if (COOP_LiftSent[id]) then return; end
+	COOP_LiftSent[id] = 1;
+	for eid, d in COOP_LiftDist do
+		if (d > 0.01) then server_slot:SendCommand(format("LIFT %d %.3f 1", eid, d)); end
+	end
+end
+
 -- A player who joins later never got the SEQ of the sequences started before: send each one with
 -- the time since its start ("SEQAT <ms> <name>", COOP ClientStuff), once per client and map (a
 -- respawn sends HUDSYNC again). A stopped one goes to its end.
@@ -2577,6 +2612,7 @@ function CoopHudSync(server_slot)
 	CoopSendSequences(server_slot);
 	for id, v in COOP_HideState do server_slot:SendCommand("HIDE "..id.." "..v); end
 	CoopSendEntityAnims(server_slot);
+	CoopSendLifts(server_slot);
 	call(CoopSendAttach, {server_slot}, "x", function(msg) System:LogAlways("coop: attach sync error: "..tostring(msg)); end);
 	CoopSendAllHP(server_slot);
 	CoopSendSeats(server_slot);

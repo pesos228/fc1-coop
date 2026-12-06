@@ -232,6 +232,9 @@ function ClientStuff:OnUpdate()
 		call(CoopClientGuns, {}, "x", function(msg)
 			if (not COOP_GunErrorLogged) then COOP_GunErrorLogged = 1; System:LogAlways("coop: AI gun error: "..tostring(msg)); end
 		end);
+		call(CoopLiftWatch, {}, "x", function(msg)
+			if (not COOP_LiftErrorLogged) then COOP_LiftErrorLogged = 1; System:LogAlways("coop: lift watch error: "..tostring(msg)); end
+		end);
 	end
 end
 
@@ -1015,56 +1018,136 @@ end
 --   steps than the time passed (177 in 5.4 s): its physics, players on the lift too, ran slower,
 --   and the server's Idle stopped the cabin 5.3 m into its 16, for good. Moving the cabin by the
 --   time instead left the players on it behind: it sank away under them and its roof went
---   through them (they ended on it). So the ride goes on at the client's own pace to its end;
+--   through them (they ended on it). So the ride goes on at the client's own pace to its end
+--   (its loop sound on, the stop sound at the end);
 -- - Idle sets no velocity on the physics, which the ride gave 3 m/s: the cabin went on sinking,
 --   to z 14 from 71 in 25 s. At the end of the ride it is put there and stopped.
+-- The server also says where each lift stopped ("LIFT <id> <distance>", COOP gamerules
+-- CoopWrapLifts): the ride goes there, and a player who comes in later gets them all ("... 1": put
+-- there at once; he saw Archive's end lift up after its ride, tests/lift-late-join.txt).
 -- The tables are the class's, shared by its entities: wrapped once.
 function CoopLiftEnd(self)
 	local d, s = self.Properties.Direction, self.Distance * self.MoveDir;
 	self:SetPos({x = d.X * s + self.base_pos.x, y = d.Y * s + self.base_pos.y, z = d.Z * s + self.base_pos.z});
 	self:SetPhysicParams(PHYSICPARAM_VELOCITY, {v = {x = 0, y = 0, z = 0}});
 end
+-- the end of a ride: put there and stopped, the stop sound
+function CoopLiftStop(self)
+	self.COOP_LiftRest = nil;
+	self:SetVelocity(0);
+	CoopLiftEnd(self);
+	Sound:StopSound(self.LoopSound);
+	Sound:SetSoundPosition(self.StopSound, self:GetPos());
+	Sound:PlaySound(self.StopSound);
+end
+-- on to distance goal at the client's pace (Idle.OnUpdate, from a ride's end only: an Idle entered
+-- before CoopFixLifts, at the map's load, has the stock one, the engine takes a state's functions
+-- when it enters it), or put there if it is there
+function CoopLiftGo(self, goal)
+	if (abs(self.Distance - goal) < 0.001) then
+		self.Distance = goal;
+		if (self.COOP_LiftRest) then CoopLiftStop(self); else CoopLiftEnd(self); end
+		return;
+	end
+	local m = 1;
+	if (goal < self.Distance) then m = -1; end
+	if (not self.COOP_LiftRest) then -- the stock Idle has played the stop sound
+		Sound:StopSound(self.StopSound);
+		Sound:PlaySound(self.LoopSound);
+	end
+	self.COOP_LiftRest = m;
+	self.COOP_LiftGoal = goal;
+	self:SetVelocity(m);
+end
+COOP_Lifts = {} -- this map's lifts (CoopFixLifts, CoopLiftWatch)
 function CoopFixLifts()
+	COOP_Lifts = {};
 	if (Game:IsServer()) then return; end
 	for i, e in System:GetEntities() do
+		if (e.classname == "AutomaticElevator") then COOP_Lifts[getn(COOP_Lifts) + 1] = e; end
 		local c = e.classname == "AutomaticElevator" and e.Client;
 		if (c and c.Idle and c.Opening and c.Closing and not c.COOP_LiftFixed) then
 			c.COOP_LiftFixed = 1;
 			local open, close = c.Opening.OnBeginState, c.Closing.OnBeginState;
-			c.Opening.OnBeginState = function(self) self.COOP_LiftMove = 1; self.COOP_LiftRest = nil; return %open(self); end
-			c.Closing.OnBeginState = function(self) self.COOP_LiftMove = -1; self.COOP_LiftRest = nil; return %close(self); end
+			c.Opening.OnBeginState = function(self) self.COOP_LiftMove = 1; self.COOP_LiftRest = nil; self.COOP_LiftTarget = nil; return %open(self); end
+			c.Closing.OnBeginState = function(self) self.COOP_LiftMove = -1; self.COOP_LiftRest = nil; self.COOP_LiftTarget = nil; return %close(self); end
 			local idle = c.Idle.OnBeginState;
 			c.Idle.OnBeginState = function(self)
 				local m = self.COOP_LiftMove;
 				self.COOP_LiftMove = nil;
 				local r = %idle(self);
 				if (m and self.base_pos and self.MoveDir and self.Distance) then -- the end of a ride (not the map start)
-					if ((m > 0 and self.Distance < self.Properties.MovingDistance) or (m < 0 and self.Distance > 0)) then
-						self.COOP_LiftRest = m; -- not there yet here: on with the ride (Idle.OnUpdate)
-						self:SetVelocity(m);
-					else
-						CoopLiftEnd(self);
+					local goal = self.COOP_LiftTarget;
+					if (not goal) then
+						goal = 0;
+						if (m > 0) then goal = self.Properties.MovingDistance; end
 					end
+					CoopLiftGo(self, goal);
 				end
 				return r;
 			end
 			c.Idle.OnUpdate = function(self, dt)
 				local m = self.COOP_LiftRest;
 				if (not m) then return; end
-				local stop = nil;
+				local goal = self.COOP_LiftGoal;
 				self.Distance = self.Distance + m * abs(dt * self.Properties.MovingSpeed);
-				if (self.Distance >= self.Properties.MovingDistance) then self.Distance = self.Properties.MovingDistance; stop = 1; end
-				if (self.Distance <= 0) then self.Distance = 0; stop = 1; end
-				if (stop) then
-					self.COOP_LiftRest = nil;
-					self:SetVelocity(0);
-					CoopLiftEnd(self);
+				if ((m > 0 and self.Distance >= goal) or (m < 0 and self.Distance <= goal)) then
+					self.Distance = goal;
+					CoopLiftStop(self);
 					return;
 				end
 				local d, s = self.Properties.Direction, self.Distance * self.MoveDir;
-				self:SetPos({x = d.X * s + self.base_pos.x, y = d.Y * s + self.base_pos.y, z = d.Z * s + self.base_pos.z});
+				local p = {x = d.X * s + self.base_pos.x, y = d.Y * s + self.base_pos.y, z = d.Z * s + self.base_pos.z};
+				self:SetPos(p);
 				self:SetPhysicParams(PHYSICPARAM_VELOCITY, self.Velocity);
+				Sound:SetSoundPosition(self.LoopSound, p);
 			end
+		end
+	end
+end
+ClientStuff.ServerCommandTable["LIFT"] = function(String, tk)
+	if (Game:IsServer()) then return; end
+	local e = System:GetEntity(tonumber(tk[2] or "") or 0);
+	local d = tonumber(tk[3] or "");
+	if (not e or not d or e.classname ~= "AutomaticElevator" or not e.base_pos or not e.Distance) then return; end
+	call(CoopLiftTo, {e, d, tk[4]}, "x", function(msg) System:LogAlways("coop: LIFT error: "..tostring(msg)); end);
+	CoopMonEvent("C", format("lift %s %.1f%s", e:GetName(), d, tk[4] and " (joined)" or ""));
+end
+function CoopLiftTo(self, d, joined)
+	local state = self:GetState();
+	if (state == "Idle") then
+		if (self.COOP_LiftRest) then -- on with its ride, to there
+			CoopLiftGo(self, d);
+		elseif (abs(self.Distance - d) > 0.01) then -- standing elsewhere (a player who came in later: where the map starts it)
+			self.Distance = d;
+			CoopLiftEnd(self);
+		end
+		return;
+	end
+	if (joined) then return; end -- its ride (the state came at the connect) goes on, its end comes
+	self.COOP_LiftTarget = d;
+	if (not self.COOP_LiftMove) then -- not a ride of ours: its Idle would not go on with it
+		self.COOP_LiftMove = 1;
+		if (d < self.Distance) then self.COOP_LiftMove = -1; end
+	end
+	self:GotoState("Idle"); -- the end of the ride (CoopFixLifts): on to d
+end
+-- once a second: a copy riding at its end for 2 s goes Idle. Its own event chain can start a ride
+-- after the server's end of it came (a call of a lift already there: Opening and Idle in one
+-- server frame), and nothing more comes; it stayed in Opening, its loop sound on (review 2026-12-06).
+function CoopLiftWatch()
+	for i = 1, getn(COOP_Lifts) do
+		local e = COOP_Lifts[i];
+		local state = e.GetState and e.Distance and e.Properties and e:GetState();
+		if ((state == "Opening" and e.Distance >= e.Properties.MovingDistance) or (state == "Closing" and e.Distance <= 0)) then
+			e.COOP_LiftAtEnd = (e.COOP_LiftAtEnd or 0) + 1;
+			if (e.COOP_LiftAtEnd >= 2) then
+				e.COOP_LiftAtEnd = nil;
+				e:GotoState("Idle");
+				CoopMonEvent("C", "lift "..e:GetName().." idle at its end");
+			end
+		else
+			e.COOP_LiftAtEnd = nil;
 		end
 	end
 end
