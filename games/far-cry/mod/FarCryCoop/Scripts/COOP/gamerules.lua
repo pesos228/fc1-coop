@@ -1031,12 +1031,22 @@ end
 -- are brought into the zone (spots 1 m apart: players do not pass through each other) and its
 -- centre is the respawn point. Per map (COOP_Map), by trigger name: x1..x2, y1..y2 = the zone
 -- along the world axes, z = its floor; a player counts within 1 m of it and 2 m up or down, or at
--- the trigger itself (the one pressing).
+-- the trigger itself (the one pressing). s, if given: a smaller rectangle in the zone for the
+-- spots, where nothing stands in the way of the players brought (else the zone itself).
 -- Regulator: the zone is the raised floor in front of the computer, between the railing and the
 -- wall, from the console to the vent door (6.3 x 3.3 m, 18 spots; seen on screenshots 2026-11-18,
 -- runs/20261118-204248; floor z 54.08 probed by dropping a player over x 1905.5-1909, y 715-718).
+-- Cooler: the flood valve (ProximityTrigger36) locks the tank hall's doors 51, 84 and 85
+-- (ForceClose) on the ones outside (2026-12-06, tests/softlock-cooler-valve.txt). The zone is the
+-- whole walkway along the hall's north wall, between the railing and the wall, the valve in the
+-- middle (28.5 x 4 m, room for 32 and more; owner); floor z 34.0 mapped with rays down. Consoles
+-- and pipes stand by the wall, so the spots are the two rows by the railing, y 1074 and 1075, from
+-- x 311.5 (west of it the floor goes down to a stair) to 332.5: 44, each checked by putting a
+-- player there (runs/20261206-021224). The respawn point is their centre, 322,1074.5.
 COOP_GATES = {
 	regulator = {ProximityTrigger_ExplosionMain = {x1 = 1904.0, y1 = 714.8, x2 = 1910.3, y2 = 718.1, z = 54.1}},
+	cooler = {ProximityTrigger36 = {x1 = 305.0, y1 = 1073.4, x2 = 333.5, y2 = 1077.4, z = 34.0,
+		s = {x1 = 311.0, y1 = 1073.5, x2 = 333.0, y2 = 1075.5}}},
 }
 COOP_GateList, COOP_GateN = {}, 0 -- this file runs on every map load
 function CoopGateOf(e)
@@ -1099,10 +1109,11 @@ end
 function CoopGateInside(e, P)
 	return CoopUseNear(e, P, 0.5) or CoopGateBox(e.COOP_Gate, P, 0, 1);
 end
--- spots 1 m apart inside the zone, 0.5 m from its edges, the middle first
+-- spots 1 m apart inside the zone (or its rectangle s), 0.5 m from its edges, the middle first
 function CoopGateSpots(g)
-	local cx, cy = (g.x1 + g.x2) / 2, (g.y1 + g.y2) / 2;
-	local nx, ny = floor(max(g.x2 - g.x1 - 1, 0)) + 1, floor(max(g.y2 - g.y1 - 1, 0)) + 1;
+	local r = g.s or g;
+	local cx, cy = (r.x1 + r.x2) / 2, (r.y1 + r.y2) / 2;
+	local nx, ny = floor(max(r.x2 - r.x1 - 1, 0)) + 1, floor(max(r.y2 - r.y1 - 1, 0)) + 1;
 	local list, k = {}, 0;
 	for j = 0, ny - 1 do
 		for i = 0, nx - 1 do
@@ -1113,8 +1124,9 @@ function CoopGateSpots(g)
 	sort(list, function(a, b) return abs(a.y - %cy) + abs(a.x - %cx) < abs(b.y - %cy) + abs(b.x - %cx); end);
 	return list, k;
 end
--- Fired: the zone's centre is the respawn point, the living players not in it or at the button
--- are brought to spots in it (one spot for all stacked them up).
+-- Fired: the zone's centre (or that of its spots, s: the zone's may be by a wall) is the respawn
+-- point, the living players not in it or at the button are brought to spots in it (one spot for
+-- all stacked them up).
 function CoopGateFired(e)
 	e.COOP_GateDone, e.COOP_GateWait = 1, nil;
 	Server:BroadcastCommand("GATE "..e.id.." off");
@@ -1123,7 +1135,8 @@ function CoopGateFired(e)
 	if (not (L and L.type == "Player" and not L.ai)) then L = nil; end
 	local ang = {x = 0, y = 0, z = 0};
 	if (L) then local t = L:GetAngles(); ang = {x = 0, y = 0, z = t.z}; end -- shared table: copy
-	_LastCheckPPos, _LastCheckPAngles = {x = (g.x1 + g.x2) / 2, y = (g.y1 + g.y2) / 2, z = g.z + 0.3}, ang;
+	local r = g.s or g;
+	_LastCheckPPos, _LastCheckPAngles = {x = (r.x1 + r.x2) / 2, y = (r.y1 + r.y2) / 2, z = g.z + 0.3}, ang;
 	local list, k = {}, 0;
 	for i, P in CoopPlayers() do
 		if (P ~= L and P.cnt and P.cnt.health > 0 and not CoopGateInside(e, P)) then k = k + 1; list[k] = P; end
