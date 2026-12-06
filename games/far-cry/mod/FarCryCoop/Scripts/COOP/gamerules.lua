@@ -1043,10 +1043,18 @@ end
 -- and pipes stand by the wall, so the spots are the two rows by the railing, y 1074 and 1075, from
 -- x 311.5 (west of it the floor goes down to a stair) to 332.5: 44, each checked by putting a
 -- player there (runs/20261206-021224). The respawn point is their centre, 322,1074.5.
+-- ride, if given: the zone is a lift's floor that the trigger sends this many metres up or down
+-- (negative: down). The respawn point is where the floor ends up, and the teleport watch does not
+-- take the players brought for fallen through the ground when the floor takes them down.
+-- Archive: the button in the end lift (ProximityTrigger53) sends AutomaticElevator12 16 m down to
+-- the mission's end, one way, and its door (AutomaticDoor99) deactivates itself behind it
+-- (2026-12-06, tests/softlock-archive-lift.txt). The zone is the cabin's floor, x 313-318.5,
+-- y 1134.5-1141, z 87.1 (mapped with rays down; 30 spots).
 COOP_GATES = {
 	regulator = {ProximityTrigger_ExplosionMain = {x1 = 1904.0, y1 = 714.8, x2 = 1910.3, y2 = 718.1, z = 54.1}},
 	cooler = {ProximityTrigger36 = {x1 = 305.0, y1 = 1073.4, x2 = 333.5, y2 = 1077.4, z = 34.0,
 		s = {x1 = 311.0, y1 = 1073.5, x2 = 333.0, y2 = 1075.5}}},
+	archive = {ProximityTrigger53 = {x1 = 313.0, y1 = 1134.5, x2 = 318.5, y2 = 1141.0, z = 87.1, ride = -16}},
 }
 COOP_GateList, COOP_GateN = {}, 0 -- this file runs on every map load
 function CoopGateOf(e)
@@ -1136,7 +1144,7 @@ function CoopGateFired(e)
 	local ang = {x = 0, y = 0, z = 0};
 	if (L) then local t = L:GetAngles(); ang = {x = 0, y = 0, z = t.z}; end -- shared table: copy
 	local r = g.s or g;
-	_LastCheckPPos, _LastCheckPAngles = {x = (r.x1 + r.x2) / 2, y = (r.y1 + r.y2) / 2, z = g.z + 0.3}, ang;
+	_LastCheckPPos, _LastCheckPAngles = {x = (r.x1 + r.x2) / 2, y = (r.y1 + r.y2) / 2, z = g.z + (g.ride or 0) + 0.3}, ang;
 	local list, k = {}, 0;
 	for i, P in CoopPlayers() do
 		if (P ~= L and P.cnt and P.cnt.health > 0 and not CoopGateInside(e, P)) then k = k + 1; list[k] = P; end
@@ -1144,6 +1152,14 @@ function CoopGateFired(e)
 	local spots, n = CoopGateSpots(g);
 	for i = 1, k do
 		CoopMovePlayer(list[i], spots[mod(i - 1, n) + 1], ang);
+	end
+	if (g.ride) then
+		local brought = {};
+		for i = 1, k do brought[list[i].id] = 1; end
+		for i, slot in Server:GetServerSlotMap() do
+			local w = COOP_TeleWatch[slot:GetId()];
+			if (w and brought[slot:GetPlayerId()]) then w.ride = 1; end -- set just now by CoopMovePlayer
+		end
 	end
 	local c = _LastCheckPPos;
 	CoopMonEvent("S", format("gate %s fired by %s, brought %d, respawn at %.1f,%.1f,%.1f", e:GetName(), L and L:GetName() or "-", k, c.x, c.y, c.z));
@@ -2386,7 +2402,7 @@ function CoopTeleWatch()
 					-- through it (Training: z -100 a few seconds after the move)
 					if (_time < w.arrived or _time - w.arrived > 8) then
 						COOP_TeleWatch[id] = nil;
-					elseif (t.z < w.pos.z - 10) then
+					elseif (t.z < w.pos.z - 10 and not w.ride) then -- ride: a lift took it down (CoopGateFired)
 						w.tries = w.tries + 1;
 						System:LogAlways(format("coop: tele again (%d) for %s: it fell to z %.0f", w.tries, P:GetName(), t.z));
 						if (w.tries >= 2 and _localplayer and _localplayer.id ~= P.id) then -- the spot has no ground for it: use the host's
