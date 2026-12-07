@@ -185,7 +185,7 @@ Game:AddCommand("coop_difficulty", "CoopDifficulty(%%)", "coop_difficulty [0-4|n
 function CoopMap(name)
 	-- a new game (not the next level, CoopSaveLoadouts): the last game's save points are gone
 	if (not COOP_MapChanging) then
-		COOP_SavePoint, COOP_RespawnOwed = {}, {};
+		COOP_SavePoint, COOP_RespawnOwed, COOP_RespawnLoadout = {}, {}, {};
 		-- and their equipment: a map started by hand gives the mission's own, as single player
 		-- (owner's decision 2026-11-21; it gave everybody what the host's game still kept from
 		-- any earlier map); a save load gives the save's (CoopApplyLoad). The last game's save is

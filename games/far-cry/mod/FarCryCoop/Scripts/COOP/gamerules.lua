@@ -1339,7 +1339,8 @@ end
 -- What P carries, or the save point a respawn is owed while CoopApplyLoadouts has not given it yet
 -- (up to a second): a save or a map change in that second kept the mission's starting equipment.
 function CoopKeyLoadout(key, P)
-	if (key and COOP_RespawnOwed[key] and COOP_SavePoint[key]) then return COOP_SavePoint[key]; end
+	local L = key and COOP_RespawnOwed[key] and (COOP_RespawnLoadout[key] or COOP_SavePoint[key]);
+	if (L) then return L; end
 	return CoopCollectLoadout(P);
 end
 function CoopCollectLoadout(P)
@@ -1432,7 +1433,8 @@ if (not COOP_Owed) then COOP_Owed = {}; end -- key -> 1: give COOP_Progress[key]
 -- COOP_Progress, which also takes everybody's current equipment when anyone leaves (CoopWriteProgress).
 -- CoopMap empties it for a new game.
 if (not COOP_SavePoint) then COOP_SavePoint = {}; end
-if (not COOP_RespawnOwed) then COOP_RespawnOwed = {}; end -- key -> 1: give COOP_SavePoint[key] to the new entity
+if (not COOP_RespawnOwed) then COOP_RespawnOwed = {}; end -- key -> 1: give COOP_RespawnLoadout[key] to the new entity
+if (not COOP_RespawnLoadout) then COOP_RespawnLoadout = {}; end -- key -> the loadout a respawn gives (CoopDeathLoadout)
 COOP_KEY_WAIT = 5 -- seconds to wait for COOPID before falling back to the slot number
 
 function CoopSetKey(server_slot, cmd)
@@ -1566,10 +1568,12 @@ function CoopPicksOf(key)
 	for id, keys in COOP_PickTaken do if (keys[key]) then t[id] = 1; end end
 	return t;
 end
-function CoopUntakePicks(key, slot)
+function CoopUntakePicks(key, slot, L)
 	local keep, list, k = COOP_PickAtSave[key] or {}, {}, 0;
+	local kept = {}; -- the weapons the respawn keeps (CoopDeathLoadout): their pickups stay taken
+	for i = 1, getn((L and L.weapons) or {}) do kept[L.weapons[i]] = 1; end
 	for id, keys in COOP_PickTaken do
-		if (keys[key] and not keep[id]) then
+		if (keys[key] and not keep[id] and not CoopPickKept(System:GetEntity(id), L, kept)) then
 			keys[key] = nil;
 			k = k + 1;
 			list[k] = tostring(id);
@@ -1586,6 +1590,13 @@ function CoopUntakePicks(key, slot)
 		CoopSendPacked("PSHOW", list, slot);
 		CoopMonEvent("S", format("respawn gives back %d pickups (%s)", k, key));
 	end
+end
+function CoopPickKept(e, L, kept)
+	if (not (e and L)) then return; end
+	if (e.weapon and kept[e.weapon]) then return 1; end
+	if (e.classname == "PickupBinoculars") then return L.binoculars == 1; end
+	if (e.classname == "PickupFlashlight") then return L.flashlight == 1; end
+	if (e.classname == "PickupHeatVisionGoggles") then return L.items and L.items.heatvisiongoggles; end
 end
 -- the copies a player took, hidden again on his machine (a reconnect, a save load)
 function CoopSendTaken(slot, key)
@@ -1707,22 +1718,63 @@ end
 -- which the stock respawn removes.
 COOP_DefaultRequestRespawn = GameRules.OnClientRequestRespawn;
 function GameRules:OnClientRequestRespawn(server_slot, requested_classid)
-	local old = server_slot:GetPlayerId();
+	local old, dead = server_slot:GetPlayerId(), {};
 	call(function(slot)
 		local P = System:GetEntity(slot:GetPlayerId());
 		if (P and P.type == "Player") then COOP_Items[slot:GetId()] = CoopCopyItems(P); end
 	end, {server_slot}, "x", function(msg) System:LogAlways("coop: respawn items error: "..tostring(msg)); end);
+	call(function(slot) -- the dead body's weapons (MP drops none: GameRules.bSuppressDropWeapon)
+		local P = System:GetEntity(slot:GetPlayerId());
+		if (P and P.type == "Player" and P.cnt) then
+			%dead.L = CoopCollectLoadout(P);
+			%dead.alive = BasicPlayer.IsAlive(P);
+		end
+	end, {server_slot}, "x", function(msg) System:LogAlways("coop: death loadout error: "..tostring(msg)); end);
 	local r = COOP_DefaultRequestRespawn(self, server_slot, requested_classid);
-	call(CoopOweSavePoint, {server_slot, old}, "x", function(msg) System:LogAlways("coop: respawn loadout error: "..tostring(msg)); end);
+	call(CoopOweSavePoint, {server_slot, old, dead.L, dead.alive}, "x", function(msg) System:LogAlways("coop: respawn loadout error: "..tostring(msg)); end);
 	return r;
 end
--- the stock respawn gives the mission's starting equipment (on Training nothing): owe the save
--- point's instead, CoopApplyLoadouts gives it
-function CoopOweSavePoint(slot, old)
+-- the stock respawn gives the mission's starting equipment (on Training nothing): owe the
+-- weapons of the death with the save point's ammo instead (CoopDeathLoadout), CoopApplyLoadouts
+-- gives it
+function CoopOweSavePoint(slot, old, dead, alive)
 	if (slot:GetPlayerId() == old) then return; end -- not respawned yet (the first request, or too early)
 	local key = CoopSlotKey(slot);
-	if (key and COOP_SavePoint[key]) then COOP_RespawnOwed[key] = 1; end
-	if (key) then CoopUntakePicks(key, slot); end -- what was taken after the save point (CoopPicksOf)
+	if (not key) then return; end
+	-- a request again right after the respawn respawns the new player once more (the stock respawn
+	-- does not ask if he is dead): what the first one owes him stands
+	if (alive and COOP_RespawnOwed[key]) then return; end
+	if (dead) then
+		CoopMonEvent("S", format("respawn of %s: %d weapons at the %s, binoculars %s", key, getn(dead.weapons), alive and "respawn" or "death", tostring(dead.binoculars)));
+	end
+	-- before any save point (a new game) the mission's start, as the stock respawn just gave it,
+	-- with the weapons of the death: else their ammo came back with its pickups (review
+	-- 2026-12-07). No weapons at the death: the stock respawn's equipment stands.
+	local S = COOP_SavePoint[key];
+	if (not S and dead and getn(dead.weapons) > 0) then
+		S = CoopCollectLoadout(System:GetEntity(slot:GetPlayerId())) or {weapons = {}, ammo = {}};
+	end
+	local L = CoopDeathLoadout(S, dead);
+	COOP_RespawnLoadout[key] = L;
+	if (L) then COOP_RespawnOwed[key] = 1; end
+	CoopUntakePicks(key, slot, L); -- what was taken after the save point and not kept (CoopPicksOf)
+end
+-- What a respawn gives (owner's decision 2026-12-06, "variant 2"): every weapon the player had
+-- when he died, the binoculars, the flashlight and the goggles too; the ammo, the grenades and the
+-- armor of the save point S (a weapon picked up after it keeps the rounds in its clip). No
+-- weapons at the death: the save point's. The body holds no weapon (Dead.OnBeginState deselects
+-- it): the one selected is the save point's if kept.
+function CoopDeathLoadout(S, D)
+	if (not (D and D.weapons and getn(D.weapons) > 0)) then return S; end
+	local cur = D.current;
+	for i = 1, getn(D.weapons) do if (D.weapons[i] == S.current) then cur = S.current; end end
+	local L = {weapons = D.weapons, current = cur, ammo = new(S.ammo or {}), clips = {},
+		grenadetype = S.grenadetype, armor = S.armor, items = new(S.items or {})};
+	if (D.binoculars == 1 or S.binoculars == 1) then L.binoculars = 1; end
+	if (D.flashlight == 1 or S.flashlight == 1) then L.flashlight = 1; end
+	for k, v in (D.items or {}) do L.items[k] = v; end
+	for name, c in (D.clips or {}) do L.clips[name] = (S.clips and S.clips[name]) or c; end
+	return L;
 end
 -- In a save they are the team's: the host gets them all after the load (on a dedicated server the
 -- first player to spawn), so they never wait for a player who does not come back.
@@ -1952,9 +2004,11 @@ function CoopApplyLoadouts()
 			local key = CoopSlotKey(slot);
 			if (key and COOP_RespawnOwed[key]) then
 				COOP_RespawnOwed[key], COOP_Owed[key] = nil, nil; -- the save point is the newer one
-				if (COOP_SavePoint[key]) then
-					CoopGiveLoadout(P, COOP_SavePoint[key]);
-					CoopMonEvent("S", "respawn loadout "..P:GetName().." ("..key..") "..getn(COOP_SavePoint[key].weapons).." weapons");
+				local L = COOP_RespawnLoadout[key] or COOP_SavePoint[key];
+				COOP_RespawnLoadout[key] = nil;
+				if (L) then
+					CoopGiveLoadout(P, L);
+					CoopMonEvent("S", "respawn loadout "..P:GetName().." ("..key..") "..getn(L.weapons).." weapons");
 				end
 			elseif (key and COOP_Owed[key] and COOP_Progress[key]) then
 				COOP_Owed[key] = nil;
@@ -2935,7 +2989,7 @@ function CoopApplyLoad()
 	-- everyone the save knows is owed their equipment; who is here gets it below, the rest on joining
 	COOP_Progress, COOP_Owed = save.progress or {}, {};
 	for key, L in COOP_Progress do COOP_Owed[key] = 1; end
-	COOP_SavePoint, COOP_RespawnOwed = {}, {}; -- the save point is the save's own records, not its progress part
+	COOP_SavePoint, COOP_RespawnOwed, COOP_RespawnLoadout = {}, {}, {}; -- the save point is the save's own records, not its progress part
 	for j = 1, getn(save.players) do
 		local L = save.players[j];
 		if (L.key and L.weapons) then COOP_SavePoint[L.key] = L; end
