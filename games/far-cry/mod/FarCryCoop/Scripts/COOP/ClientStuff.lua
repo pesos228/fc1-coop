@@ -47,6 +47,15 @@ function ClientStuff:OnInit()
 	if (not Game:IsServer()) then CoopMaterialFixes("C"); end -- the host sets them in GameRules:OnUpdate
 	CoopMonEvent("C", "map");
 	COOP_LoadMenu, COOP_LoadMenuT = 1, nil; -- the menu the engine opens after the load (CoopHideLoadMenu)
+	COOP_LoadMenuShown = 0; -- the times it was closed on this map (tests/menu-no-flash.txt)
+	-- a map change in the game (not a join from the main menu): the menu does not open at all
+	-- (CoopLoadMenuUnlock gives Esc back)
+	if (UI and UI.EnableSwitch and not Game:IsInMenu()) then
+		UI:EnableSwitch(0, 1);
+		COOP_LoadNoMenu, COOP_LoadNoMenuN = 1, 0;
+		COOP_LoadMenu = nil; -- none comes: a menu now is the player's own Esc
+	end
+	CoopWrapDisconnect();
 end
 
 -- After a level loads in multiplayer the engine opens the in-game menu (SDK XClient.cpp
@@ -60,6 +69,7 @@ end
 function CoopHideLoadMenu()
 	if (not COOP_LoadMenu) then return; end
 	COOP_LoadMenu = nil;
+	COOP_LoadMenuShown = (COOP_LoadMenuShown or 0) + 1;
 	Game:HideMenu();
 	CoopMonEvent("C", "load menu closed");
 end
@@ -67,9 +77,35 @@ end
 -- player's own later is not taken for it: 2 s after this player is in the map (the engine calls
 -- ClientStuff:OnUpdate only with a player)
 function CoopLoadMenuExpire()
+	if (COOP_LoadNoMenu) then
+		COOP_LoadNoMenuN = (COOP_LoadNoMenuN or 0) + 1;
+		if (COOP_LoadNoMenuN >= 3) then CoopLoadMenuUnlock(); end
+	end
 	if (not COOP_LoadMenu) then return; end
 	COOP_LoadMenuT = COOP_LoadMenuT or _time;
 	if (_time > COOP_LoadMenuT + 2 or _time < COOP_LoadMenuT) then COOP_LoadMenu = nil; end
+end
+-- A map change in the game keeps the engine's menu shut: ClientStuff:OnInit sets UI.bCanSwitchOn
+-- to 0, so the "Switch" that GotoMenu queues in the same OnXContextSetup is refused (SDK
+-- XClient.cpp, Game.cpp CanSwitch). The queue is read in that frame's CXGame::Update after the
+-- client's update (which calls ClientStuff:OnUpdate): from this player's third update on, Esc
+-- is the player's again. Until then (the load, the wait for our player) Esc opens no menu. A
+-- disconnect before it (the host quits or kicks while we load) gives it back first: the stock
+-- ClientOnDisconnect shows the menu the same way, and without a player ClientStuff:OnUpdate never
+-- comes (review 2026-12-07).
+function CoopLoadMenuUnlock()
+	if (not COOP_LoadNoMenu) then return; end
+	COOP_LoadNoMenu = nil;
+	if (UI and UI.EnableSwitch) then UI:EnableSwitch(1, 1); end -- Esc opens the menu again
+end
+-- the engine calls ClientOnDisconnect by its name (SDK XClient.cpp): wrapped once
+function CoopWrapDisconnect()
+	if (COOP_OrigClientOnDisconnect or type(ClientOnDisconnect) ~= "function") then return; end
+	COOP_OrigClientOnDisconnect = ClientOnDisconnect;
+	ClientOnDisconnect = function(...)
+		CoopLoadMenuUnlock();
+		return call(COOP_OrigClientOnDisconnect, arg);
+	end
 end
 
 -- our vote to skip the cutscene that is playing: only while one plays (its NO_HUD flag hides the
@@ -200,11 +236,12 @@ end
 
 Coop_DefaultClientOnUpdate = ClientStuff.OnUpdate;
 function ClientStuff:OnUpdate()
+	-- first: an error further on must not keep Esc shut
+	call(CoopLoadMenuExpire, {}, "x", function(msg) CoopLoadMenuUnlock(); System:LogAlways("coop: load menu error: "..tostring(msg)); end);
 	Coop_DefaultClientOnUpdate(self);
 	-- a use-trigger hint the server sends once a second while we stand in it (MHUD label)
 	if (COOP_LabelUntil and _time < COOP_LabelUntil and _time + 3 > COOP_LabelUntil and Hud) then Hud.label = COOP_Label; end
 	CoopMonitor("C");
-	CoopLoadMenuExpire();
 	call(CoopCheckHostVersion, {}, "x", function(msg) System:LogAlways("coop: version check error: "..tostring(msg)); end);
 	call(CoopDrawGates, {}, "x", function(msg) if (not COOP_GateErr) then COOP_GateErr = 1; System:LogAlways("coop: gate ring error: "..tostring(msg)); end end);
 	CoopShowSpawnWeapon();
