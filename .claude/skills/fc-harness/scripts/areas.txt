@@ -9,11 +9,11 @@ vehicles: vehicle-crews steam-boat-crew heli-guns heli-rotor heli-standing heli-
 progress: progress hurt-fx checkpoint-client new-game-loadout respawn-hint player-key name-host respawn-loadout spawn-protection mission-items-save level-change join-and-progress menu-checkpoint respawn-pickups
 sync: lift-ride-client join-and-progress sleepers-seen sleepers-pos rest-resend heli-standing heli-flight drops-river late-sequence boat-sync boat-drift boat-parked lift-late-join
 sequences: sequence-once late-sequence level-change-sequence skip-key skip-vote cavein-hold cavein-hold-timeout
-lobby: votes ingame-menu menu-after-map-change wait-players announce name-host skip-vote skip-key player-info cooler-start cooler-start-3 version-check menu-info menu-back-panel admin-map menu-checkpoint menu-after-load start-boat-wait
+lobby: votes ingame-menu menu-after-map-change wait-players announce name-host skip-vote skip-key player-info cooler-start cooler-start-3 version-check menu-info menu-back-panel admin-map menu-checkpoint menu-after-load start-boat-wait menu-no-flash
 ai: sleepers-binoculars merc-lines merc-line-stop merc-cries ai-job-objects ai-hand-objects cooler-start cooler-start-3 sleepers-seen sleepers-pos join-and-progress vehicle-crews player-info danger-meter step-sounds ai-job-pose ai-water-reload ai-canvas-sight
 chapter1: chapter1
 chapter2: chapter2
 steam: steam-loop voice-relay proxy-install menu-create menu-lobby menu-lobby-private menu-name menu-find voice-ip
-menu: ingame-menu fov menu-create menu-load menu-player menu-relaunch menu-lobby menu-lobby-private menu-name menu-password menu-find menu-find-lan steam-loop wait-players menu-after-load voice-volume
+menu: ingame-menu fov menu-create menu-load menu-player menu-relaunch menu-lobby menu-lobby-private menu-name menu-password menu-find menu-find-lan steam-loop wait-players menu-after-load voice-volume menu-no-flash
 voice: voice-relay steam-loop menu-player voice-volume voice-ip
 view: fov view-distance view-distance-far hud-wide radar-mates radar-arrows radar-tags-save

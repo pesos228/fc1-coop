@@ -1,0 +1,45 @@
+# A map change does not open the Esc menu at all, not even for a moment. The engine opens it after
+# every level load in multiplayer (SDK XClient.cpp OnXContextSetup: GotoMenu), and COOP ClientStuff
+# closed it again 0.1-0.3 s later: its background flashed up and the sound paused at each map
+# change (owner, 2026-12-06: "чтобы не мелькало"). COOP_LoadMenuShown counts the times that closing
+# ran on this map. A join from the main menu is not covered here: the game is in its menu then
+# (tests/menu-after-load.txt).
+# Run from the repo root: tools/bin/harness.exe test tests/menu-no-flash.txt
+up -mode host -map training -clients 1 -mod FarCryCoop -asi tools/bin/FarCryCoopNet.asi -start #COOP_ExpectPlayers=2;#CoopMap("training")
+wait server players>=2 -t 90s
+wait client1 players>=2 -t 240s
+sleep 5s
+lua server COOP_God=1
+# the mission end asks for the next map; the gamerules load it with the client kept
+lua server COOP_PendingMap="carrier"
+wait server level=carrier -t 180s
+wait server players>=2 -t 120s
+wait client1 level=carrier -t 180s
+wait client1 players>=2 -t 120s
+sleep 10s
+expect server COOP_LoadMenuShown or 0 => 0
+expect client1 COOP_LoadMenuShown or 0 => 0
+expect server Game:IsInMenu() and 1 or 0 => 0
+expect client1 Game:IsInMenu() and 1 or 0 => 0
+# Esc (the "Switch" message) still opens the menu and closes it again
+lua client1 Game:SendMessage("Switch")
+sleep 2s
+expect client1 Game:IsInMenu() and 1 or 0 => 1
+lua client1 Game:SendMessage("Switch")
+sleep 2s
+expect client1 Game:IsInMenu() and 1 or 0 => 0
+lua server Game:SendMessage("Switch")
+sleep 2s
+expect server Game:IsInMenu() and 1 or 0 => 1
+lua server Game:SendMessage("Switch")
+sleep 2s
+expect server Game:IsInMenu() and 1 or 0 => 0
+expect-no-events
+# a disconnect while Esc is still shut (the host quits or kicks the client during the load): the
+# stock disconnect still shows the menu, Esc is the player's again (review 2026-12-07)
+lua client1 UI:EnableSwitch(0, 1) COOP_LoadNoMenu=1 COOP_LoadNoMenuN=-1000000000
+cmd client1 disconnect
+sleep 3s
+expect client1 Game:IsInMenu() and 1 or 0 => 1
+expect client1 UI.bCanSwitchOn => 1
+down
